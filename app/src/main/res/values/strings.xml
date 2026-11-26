@@ -1,0 +1,90 @@
+<resources>
+    <string name="app_name">VehiculoIoT</string>
+
+    <!-- Login -->
+    <string name="login_title">Vehículo IoT</string>
+    <string name="login_subtitle">Control y Telemetría Segura • TI3042 INACAP</string>
+    <string name="login_security_badge">ISO/IEC 27400 • Firebase Auth + Keystore</string>
+    <string name="login_email_hint">Correo electrónico</string>
+    <string name="login_password_hint">Contraseña</string>
+    <string name="login_role_label">Selecciona tu rol de acceso</string>
+    <string name="role_operador">Operador</string>
+    <string name="role_admin">Administrador</string>
+    <string name="btn_iniciar_sesion">INICIAR SESIÓN</string>
+    <string name="btn_cerrar_sesion">Cerrar sesión</string>
+
+    <!-- Validación y errores de login -->
+    <string name="error_email_invalido">Ingresa un correo electrónico válido.</string>
+    <string name="error_password_corta">La contraseña debe tener al menos 6 caracteres.</string>
+    <string name="error_credenciales">Correo o contraseña incorrectos.</string>
+    <string name="error_sin_red">Sin conexión a Internet. Verifica tu red e intenta nuevamente.</string>
+    <string name="error_perfil_no_encontrado">Tu cuenta no tiene un perfil registrado en Firestore.</string>
+    <string name="error_cuenta_no_validada">Acceso bloqueado: tu cuenta aún no ha sido validada por un administrador.</string>
+    <string name="error_rol_no_coincide">Acceso denegado: tu cuenta no corresponde al rol seleccionado (%1$s).</string>
+    <string name="error_auth_generico">No se pudo iniciar sesión: %1$s</string>
+    <string name="verificando_sesion">Verificando sesión activa…</string>
+
+    <!-- Admin -->
+    <string name="admin_title">Panel de Administración</string>
+    <string name="admin_fab_add_user">Nuevo operador</string>
+    <string name="admin_empty_users">No hay usuarios registrados en Firestore.</string>
+    <string name="admin_switch_access">Acceso validado</string>
+    <string name="admin_btn_edit">Editar</string>
+    <string name="admin_dialog_create_title">Crear cuenta de usuario</string>
+    <string name="admin_dialog_edit_title">Editar datos de usuario</string>
+    <string name="admin_hint_nombre">Nombre completo</string>
+    <string name="admin_btn_guardar">Guardar</string>
+    <string name="admin_btn_crear">Crear cuenta</string>
+    <string name="admin_btn_cancelar">Cancelar</string>
+    <string name="admin_self_protected">Tu sesión actual (protegida)</string>
+    <string name="admin_error_nombre">Ingresa el nombre del usuario.</string>
+
+    <!-- MainActivity / Navegación Operador -->
+    <string name="operator_title">Vehículo IoT</string>
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_actuator">Actuador</string>
+    <string name="mode_console_operator">Consola Operador</string>
+    <string name="mode_vehicle_node">Nodo Vehículo</string>
+    <string name="btn_bt_connect">Conectar HC-05 / Nodo</string>
+    <string name="btn_bt_listen">Iniciar Servidor SPP</string>
+    <string name="btn_bt_disconnect">Desconectar</string>
+    <string name="btn_bt_discoverable">Hacer Visible</string>
+    <string name="bt_not_supported">Este dispositivo no cuenta con adaptador Bluetooth.</string>
+    <string name="bt_enable_prompt">Activa el Bluetooth para establecer el enlace SPP.</string>
+    <string name="bt_permissions_required">Se requieren permisos de Bluetooth para conectar o escuchar vía SPP.</string>
+    <string name="bt_select_device_title">Selecciona HC-05 o 2do Android vinculado</string>
+    <string name="bt_no_paired_devices">No hay dispositivos Bluetooth vinculados. Empareja el HC-05 o el segundo celular en Ajustes de Bluetooth.</string>
+
+    <!-- MonitorFragment -->
+    <string name="card_bt_title">Enlace Bluetooth SPP (AES-128 + CRC-16)</string>
+    <string name="heartbeat_label">Heartbeat (400 ms)</string>
+    <string name="card_sensor_title">Sensor Ultrasónico HC-SR04</string>
+    <string name="sensor_threshold_hint">Interbloqueo OT activo si distancia &lt; 15 cm en modo Asistido</string>
+    <string name="card_simulator_title">Simulador Nodo Vehículo (2do Android)</string>
+    <string name="simulator_distance_label">Distancia simulada HC-SR04: %1$d cm</string>
+    <string name="simulator_watchdog_info">Watchdog Fail-Safe activo: corte automático si pasan &gt; 1000 ms sin Heartbeat.</string>
+    <string name="card_telemetry_title">Telemetría en Vivo</string>
+    <string name="card_alerts_title">Alertas de Seguridad OT / ISO 27400</string>
+    <string name="card_history_title">Historial en Tiempo Real (Firestore)</string>
+    <string name="history_empty">Aún no hay lecturas guardadas en telemetria_sensores.</string>
+    <string name="btn_reset_failsafe">Reiniciar Sesión Fail-Safe</string>
+    <string name="btn_test_failsafe">Simular Pérdida Heartbeat</string>
+    <string name="btn_resume_heartbeat">Reanudar Heartbeat</string>
+
+    <!-- ActuatorFragment -->
+    <string name="card_master_title">Control Maestro OT</string>
+    <string name="switch_enable_motors">Habilitar Motores</string>
+    <string name="switch_enable_motors_desc">Bloquea el envío de comandos direccionales mientras esté desactivado.</string>
+    <string name="card_driving_mode_title">Modo de Conducción</string>
+    <string name="mode_asistido">Asistido (Interbloqueo &lt; 15 cm)</string>
+    <string name="mode_manual">Manual (Sin interbloqueo)</string>
+    <string name="card_pwm_title">Velocidad PWM</string>
+    <string name="card_dpad_title">Panel Direccional (Mantener presionado)</string>
+    <string name="dpad_forward">Avanzar</string>
+    <string name="dpad_backward">Retroceder</string>
+    <string name="dpad_left">Izq</string>
+    <string name="dpad_right">Der</string>
+    <string name="dpad_stop">STOP</string>
+    <string name="btn_emergency_stop">PARADA DE EMERGENCIA</string>
+    <string name="actuator_vehicle_node_notice">Estás en Modo Nodo Vehículo (Servidor SPP). Cambia a "Consola Operador" arriba para conducir remotamente.</string>
+</resources>

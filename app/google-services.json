@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "205669568627",
+    "project_id": "vehiculoiot-inacap",
+    "storage_bucket": "vehiculoiot-inacap.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:205669568627:android:35a3366a29a6a9daf59a06",
+        "android_client_info": {
+          "package_name": "cl.inacap.vehiculoiot"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGJAazYveQ-8kxdlsxydHN8ALUQinRhEw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

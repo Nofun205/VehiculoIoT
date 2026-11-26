@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Base.Theme.VehiculoIoT" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/iot_accent</item>
+        <item name="colorSecondary">@color/iot_secondary</item>
+    </style>
+</resources>

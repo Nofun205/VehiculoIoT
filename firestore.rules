@@ -1,0 +1,168 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (VehiculoIoT - TI3042 INACAP - ISO/IEC 27400)
+// ===============================================================
+//
+// Collection: usuarios
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - email: string (required, valid email, max 120 chars, immutable on update)
+//   - nombre: string (required, 1..80 chars)
+//   - rol: string (required, 'admin' | 'operador')
+//   - validado: bool (required)
+//
+// Collection: telemetria_sensores
+// Document ID: auto-generated
+// Fields:
+//   - timestamp: timestamp (required)
+//   - operadorUid: string (required, must equal request.auth.uid on create)
+//   - distanciaCm: int (required, 0..500)
+//   - velocidadPwm: int (required, 0..255)
+//   - estadoMotor: string (required, 1..50 chars)
+//   - modoConduccion: string (required, 'Asistido' | 'Manual')
+//   - alertaOt: string (required, 1..200 chars)
+//   - failSafeActivado: bool (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -----------------------------------------------------------
+    // Helper Functions
+    // -----------------------------------------------------------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/usuarios/$(uid);
+    }
+
+    function hasValidProfile() {
+      return isAuthenticated() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isValidatedUser() {
+      return hasValidProfile() &&
+             currentUserData().validado == true &&
+             currentUserData().rol in ['admin', 'operador'];
+    }
+
+    function isValidatedAdmin() {
+      return hasValidProfile() &&
+             currentUserData().validado == true &&
+             currentUserData().rol == 'admin';
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 5 &&
+             email.size() <= 120 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // -----------------------------------------------------------
+    // Domain Validators (usados en create y update)
+    // -----------------------------------------------------------
+
+    function isValidUsuario(data) {
+      let allowed = ['email', 'nombre', 'rol', 'validado'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             isValidEmail(data.email) &&
+             data.nombre is string &&
+             data.nombre.size() >= 1 &&
+             data.nombre.size() <= 80 &&
+             data.rol in ['admin', 'operador'] &&
+             data.validado is bool;
+    }
+
+    function isValidTelemetria(data) {
+      let allowed = [
+        'timestamp',
+        'operadorUid',
+        'distanciaCm',
+        'velocidadPwm',
+        'estadoMotor',
+        'modoConduccion',
+        'alertaOt',
+        'failSafeActivado'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.timestamp is timestamp &&
+             data.operadorUid is string &&
+             data.operadorUid == request.auth.uid &&
+             data.distanciaCm is int &&
+             data.distanciaCm >= 0 &&
+             data.distanciaCm <= 500 &&
+             data.velocidadPwm is int &&
+             data.velocidadPwm >= 0 &&
+             data.velocidadPwm <= 255 &&
+             data.estadoMotor is string &&
+             data.estadoMotor.size() >= 1 &&
+             data.estadoMotor.size() <= 50 &&
+             data.modoConduccion in ['Asistido', 'Manual'] &&
+             data.alertaOt is string &&
+             data.alertaOt.size() >= 1 &&
+             data.alertaOt.size() <= 200 &&
+             data.failSafeActivado is bool;
+    }
+
+    // -----------------------------------------------------------
+    // Colección: usuarios (RBAC estricto + protección PII)
+    // -----------------------------------------------------------
+    match /usuarios/{userId} {
+      // Un usuario solo puede leer su propio perfil; el admin validado puede leer todos.
+      allow read: if isOwner(userId) || isValidatedAdmin();
+
+      // Solo un administrador validado puede crear o actualizar cuentas (anti-escalamiento de privilegios).
+      allow create: if isValidatedAdmin() && isValidUsuario(request.resource.data);
+
+      allow update: if isValidatedAdmin() &&
+                    isValidUsuario(request.resource.data) &&
+                    request.resource.data.email == resource.data.email;
+
+      // Por trazabilidad ISO/IEC 27400 no se borran perfiles; se revoca acceso con validado = false.
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------
+    // Colección: telemetria_sensores (bitácora OT inmutable)
+    // -----------------------------------------------------------
+    match /telemetria_sensores/{docId} {
+      // Lectura permitida solo a usuarios autenticados y validados (operador o admin).
+      allow read: if isValidatedUser();
+
+      // Creación permitida solo a usuarios validados y vinculada a su propio UID.
+      allow create: if isValidatedUser() && isValidTelemetria(request.resource.data);
+
+      // Registros de telemetría OT son inmutables (prohibido alterar o borrar historial).
+      allow update, delete: if false;
+    }
+
+    // Denegación por defecto para cualquier otra colección
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

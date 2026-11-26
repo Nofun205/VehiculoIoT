@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <color name="iot_primary">#0F4C81</color>
+    <color name="iot_primary_dark">#083358</color>
+    <color name="iot_secondary">#00897B</color>
+    <color name="iot_accent">#0288D1</color>
+
+    <color name="status_ok">#2E7D32</color>
+    <color name="status_warning">#ED6C02</color>
+    <color name="status_danger">#C62828</color>
+    <color name="error_container">#FFEBEE</color>
+    <color name="error_on_container">#B71C1C</color>
+</resources>
