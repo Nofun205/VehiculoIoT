@@ -2,9 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Red para Firebase Auth y Cloud Firestore -->
+    <!-- Red para Firebase Auth, Cloud Firestore y enlace local Wi-Fi TCP -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Bluetooth Clásico SPP en Android 11 o inferior (API 24-30) -->
     <uses-permission

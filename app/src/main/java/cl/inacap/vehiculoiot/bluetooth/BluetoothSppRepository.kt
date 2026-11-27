@@ -29,8 +29,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
@@ -93,6 +99,12 @@ class BluetoothSppRepository(context: Context) {
 
     @Volatile
     private var serverSocket: BluetoothServerSocket? = null
+
+    @Volatile
+    private var activeTcpSocket: Socket? = null
+
+    @Volatile
+    private var tcpServerSocket: ServerSocket? = null
 
     @Volatile
     private var outputStream: OutputStream? = null
@@ -177,13 +189,65 @@ class BluetoothSppRepository(context: Context) {
 
                 val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 socket.connect()
-                onSocketEstablished(socket, device.name ?: device.address, isServer = false)
+                activeSocket = socket
+                onStreamsEstablished(
+                    input = socket.inputStream,
+                    output = socket.outputStream,
+                    peerName = device.name ?: device.address,
+                    transportLabel = "Bluetooth SPP",
+                    isServer = false
+                )
             } catch (e: Exception) {
                 closeStreamsQuietly()
                 _state.update {
                     it.copy(
                         connectionStatus = ConnectionStatus.ERROR,
                         statusDetail = "Error al conectar: ${e.localizedMessage ?: "sin respuesta SPP"}",
+                        heartbeatActive = false
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Modo Consola Operador (Cliente Wi-Fi TCP): conecta por red local al Nodo Vehículo
+     * (ideal para conectar Emulador PC <-> Celular físico o 2 celulares en el mismo Wi-Fi).
+     */
+    fun connectToWifiHost(host: String, port: Int = WIFI_TCP_PORT) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) return
+        disconnect()
+        _state.update {
+            it.copy(
+                operatingMode = OperatingMode.CONSOLE_OPERATOR,
+                connectionStatus = ConnectionStatus.CONNECTING,
+                connectedDeviceName = "$cleanHost:$port",
+                statusDetail = "Conectando vía Wi-Fi TCP a $cleanHost:$port…",
+                failSafeActivado = false,
+                alertaOt = Telemetria.ALERTA_OK
+            )
+        }
+
+        connectionJob = repoScope.launch {
+            try {
+                val socket = Socket()
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(cleanHost, port), 5000)
+                activeTcpSocket = socket
+                onStreamsEstablished(
+                    input = socket.getInputStream(),
+                    output = socket.getOutputStream(),
+                    peerName = "$cleanHost:$port",
+                    transportLabel = "Wi-Fi TCP",
+                    isServer = false
+                )
+            } catch (e: Exception) {
+                closeStreamsQuietly()
+                _state.update {
+                    it.copy(
+                        connectionStatus = ConnectionStatus.ERROR,
+                        statusDetail = "Error Wi-Fi TCP: ${e.localizedMessage ?: "no se pudo conectar"}",
                         heartbeatActive = false
                     )
                 }
@@ -224,13 +288,20 @@ class BluetoothSppRepository(context: Context) {
                 } catch (_: IOException) {
                 }
                 serverSocket = null
+                activeSocket = clientSocket
 
                 val remoteName = try {
                     clientSocket.remoteDevice?.name ?: clientSocket.remoteDevice?.address ?: "Consola Operador"
                 } catch (_: SecurityException) {
                     "Consola Operador"
                 }
-                onSocketEstablished(clientSocket, remoteName, isServer = true)
+                onStreamsEstablished(
+                    input = clientSocket.inputStream,
+                    output = clientSocket.outputStream,
+                    peerName = remoteName,
+                    transportLabel = "Bluetooth SPP",
+                    isServer = true
+                )
             } catch (e: Exception) {
                 if (isActive) {
                     closeStreamsQuietly()
@@ -246,9 +317,94 @@ class BluetoothSppRepository(context: Context) {
         }
     }
 
-    private fun onSocketEstablished(socket: BluetoothSocket, peerName: String, isServer: Boolean) {
-        activeSocket = socket
-        outputStream = socket.outputStream
+    /**
+     * Modo Nodo Vehículo (Servidor Wi-Fi TCP): escucha en el puerto 8888 en la red Wi-Fi local.
+     */
+    fun startWifiVehicleNodeServer(port: Int = WIFI_TCP_PORT) {
+        disconnect()
+        val localIp = getLocalIpv4Address() ?: "IP Wi-Fi no detectada"
+        _state.update {
+            it.copy(
+                operatingMode = OperatingMode.VEHICLE_NODE_SIMULATOR,
+                connectionStatus = ConnectionStatus.LISTENING,
+                connectedDeviceName = "$localIp:$port",
+                statusDetail = "Servidor Wi-Fi TCP en $localIp:$port — esperando Consola…",
+                velocidadPwm = 0,
+                estadoMotor = "DETENIDO",
+                failSafeActivado = false,
+                alertaOt = Telemetria.ALERTA_OK,
+                heartbeatActive = false
+            )
+        }
+
+        connectionJob = repoScope.launch {
+            try {
+                val srv = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(port))
+                }
+                tcpServerSocket = srv
+
+                val clientSocket = srv.accept()
+                clientSocket.tcpNoDelay = true
+                try {
+                    srv.close()
+                } catch (_: IOException) {
+                }
+                tcpServerSocket = null
+                activeTcpSocket = clientSocket
+
+                val remoteIp = clientSocket.inetAddress?.hostAddress ?: "Consola Wi-Fi"
+                onStreamsEstablished(
+                    input = clientSocket.getInputStream(),
+                    output = clientSocket.getOutputStream(),
+                    peerName = remoteIp,
+                    transportLabel = "Wi-Fi TCP",
+                    isServer = true
+                )
+            } catch (e: Exception) {
+                if (isActive) {
+                    closeStreamsQuietly()
+                    _state.update {
+                        it.copy(
+                            connectionStatus = ConnectionStatus.ERROR,
+                            statusDetail = "Servidor Wi-Fi TCP detenido: ${e.localizedMessage ?: "error"}",
+                            heartbeatActive = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun getLocalIpv4Address(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            val candidates = mutableListOf<Pair<String, String>>()
+            for (ni in interfaces) {
+                if (!ni.isUp || ni.isLoopback) continue
+                for (addr in ni.inetAddresses.toList()) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val host = addr.hostAddress ?: continue
+                        candidates.add(ni.name to host)
+                    }
+                }
+            }
+            candidates.firstOrNull { it.first.startsWith("wlan") }?.second
+                ?: candidates.firstOrNull()?.second
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun onStreamsEstablished(
+        input: InputStream,
+        output: OutputStream,
+        peerName: String,
+        transportLabel: String,
+        isServer: Boolean
+    ) {
+        outputStream = output
         txSeqCounter.set(0L)
         lastRxSeq = 0L
         lastRxTimestampMs = System.currentTimeMillis()
@@ -258,17 +414,21 @@ class BluetoothSppRepository(context: Context) {
             it.copy(
                 connectionStatus = ConnectionStatus.CONNECTED,
                 connectedDeviceName = peerName,
-                statusDetail = if (isServer) "Consola conectada: $peerName" else "Conectado a $peerName",
+                statusDetail = if (isServer) {
+                    "Consola conectada vía $transportLabel: $peerName"
+                } else {
+                    "Conectado vía $transportLabel a $peerName"
+                },
                 failSafeActivado = false,
                 alertaOt = Telemetria.ALERTA_OK,
                 heartbeatActive = true,
                 lastTxSeq = 0,
                 lastRxSeq = 0,
-                lastFrameLog = "Enlace AES-128 SPP activo"
+                lastFrameLog = "Enlace AES-128 ($transportLabel) activo"
             )
         }
 
-        startReaderLoop(socket, isServer)
+        startReaderLoop(input, isServer)
         if (isServer) {
             startVehicleNodeWatchdogAndTelemetryLoop()
         } else {
@@ -276,11 +436,11 @@ class BluetoothSppRepository(context: Context) {
         }
     }
 
-    private fun startReaderLoop(socket: BluetoothSocket, isServer: Boolean) {
+    private fun startReaderLoop(inputStream: InputStream, isServer: Boolean) {
         readerJob?.cancel()
         readerJob = repoScope.launch {
             try {
-                val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+                val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
                 while (isActive) {
                     val line = reader.readLine() ?: break
                     if (line.isBlank()) continue
@@ -854,6 +1014,18 @@ class BluetoothSppRepository(context: Context) {
         } catch (_: IOException) {
         }
         serverSocket = null
+
+        try {
+            activeTcpSocket?.close()
+        } catch (_: IOException) {
+        }
+        activeTcpSocket = null
+
+        try {
+            tcpServerSocket?.close()
+        } catch (_: IOException) {
+        }
+        tcpServerSocket = null
     }
 
     fun release() {
@@ -864,6 +1036,7 @@ class BluetoothSppRepository(context: Context) {
     companion object {
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         private const val SERVICE_NAME = "VehiculoIoT_SPP"
+        const val WIFI_TCP_PORT = 8888
         const val HEARTBEAT_INTERVAL_MS = 400L
         const val WATCHDOG_TIMEOUT_MS = 1000L
         const val CONSOLE_RX_TIMEOUT_MS = 2500L

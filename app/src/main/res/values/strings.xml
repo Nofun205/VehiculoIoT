@@ -45,10 +45,15 @@
     <string name="nav_actuator">Actuador</string>
     <string name="mode_console_operator">Consola Operador</string>
     <string name="mode_vehicle_node">Nodo Vehículo</string>
-    <string name="btn_bt_connect">Conectar HC-05 / Nodo</string>
-    <string name="btn_bt_listen">Iniciar Servidor SPP</string>
+    <string name="btn_bt_connect">BT SPP</string>
+    <string name="btn_bt_listen">Servidor BT</string>
     <string name="btn_bt_disconnect">Desconectar</string>
-    <string name="btn_bt_discoverable">Hacer Visible</string>
+    <string name="btn_bt_discoverable">Visible</string>
+    <string name="btn_wifi_tcp">Wi-Fi TCP</string>
+    <string name="wifi_dialog_title">Conectar por Wi-Fi TCP (Puerto 8888)</string>
+    <string name="wifi_dialog_message">Ingresa la IP que muestra el celular en Modo Nodo Vehículo → Wi-Fi TCP (ej: 192.168.1.25):</string>
+    <string name="wifi_dialog_hint">Ej: 192.168.1.25</string>
+    <string name="wifi_dialog_connect">Conectar</string>
     <string name="bt_not_supported">Este dispositivo no cuenta con adaptador Bluetooth.</string>
     <string name="bt_enable_prompt">Activa el Bluetooth para establecer el enlace SPP.</string>
     <string name="bt_permissions_required">Se requieren permisos de Bluetooth para conectar o escuchar vía SPP.</string>
@@ -56,7 +61,7 @@
     <string name="bt_no_paired_devices">No hay dispositivos Bluetooth vinculados. Empareja el HC-05 o el segundo celular en Ajustes de Bluetooth.</string>
 
     <!-- MonitorFragment -->
-    <string name="card_bt_title">Enlace Bluetooth SPP (AES-128 + CRC-16)</string>
+    <string name="card_bt_title">Enlace Bluetooth SPP / Wi-Fi TCP (AES-128)</string>
     <string name="heartbeat_label">Heartbeat (400 ms)</string>
     <string name="card_sensor_title">Sensor Ultrasónico HC-SR04</string>
     <string name="sensor_threshold_hint">Interbloqueo OT activo si distancia &lt; 15 cm en modo Asistido</string>
@@ -86,5 +91,5 @@
     <string name="dpad_right">Der</string>
     <string name="dpad_stop">STOP</string>
     <string name="btn_emergency_stop">PARADA DE EMERGENCIA</string>
-    <string name="actuator_vehicle_node_notice">Estás en Modo Nodo Vehículo (Servidor SPP). Cambia a "Consola Operador" arriba para conducir remotamente.</string>
+    <string name="actuator_vehicle_node_notice">Estás en Modo Nodo Vehículo (Servidor BT / Wi-Fi). Cambia a "Consola Operador" arriba para conducir remotamente.</string>
 </resources>

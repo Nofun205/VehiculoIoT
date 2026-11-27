@@ -86,13 +86,22 @@
                 app:iconPadding="6dp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDiscoverable"
+                android:id="@+id/btnWifiAction"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
+                android:text="@string/btn_wifi_tcp"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDiscoverable"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_bt_discoverable"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:visibility="gone"
                 tools:visibility="visible" />
         </LinearLayout>

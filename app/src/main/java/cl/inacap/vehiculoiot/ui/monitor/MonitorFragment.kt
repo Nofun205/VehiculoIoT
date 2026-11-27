@@ -100,7 +100,7 @@ class MonitorFragment : Fragment() {
         binding.tvBtStatus.text = when (state.connectionStatus) {
             ConnectionStatus.CONNECTED -> "Conectado: ${state.connectedDeviceName}"
             ConnectionStatus.CONNECTING -> "Conectando…"
-            ConnectionStatus.LISTENING -> "Escuchando SPP…"
+            ConnectionStatus.LISTENING -> "Escuchando conexión…"
             ConnectionStatus.ERROR -> "Error de enlace"
             ConnectionStatus.DISCONNECTED -> "Desconectado"
         }

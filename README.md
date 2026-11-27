@@ -4,7 +4,7 @@ Proyecto académico desarrollado para la **Evaluación Sumativa de la Unidad 2**
 
 La aplicación móvil Android (`cl.inacap.vehiculoiot`) permite **controlar y monitorear en tiempo real de forma inalámbrica y segura** un vehículo prototipo basado en **Arduino, módulo Bluetooth HC-05, puente H L298N (motores DC) y sensor ultrasónico de proximidad HC-SR04**.
 
-La **misma APK** puede desplegarse en **2 dispositivos Android interconectados vía Bluetooth Clásico SPP** (uno como *Consola Operador* y otro como *Nodo Vehículo*) para demostración en clase, manteniendo **compatibilidad 100% a nivel de trama** con el firmware Arduino incluido en este repositorio.
+La **misma APK** puede desplegarse en **2 dispositivos Android interconectados vía Bluetooth Clásico SPP o Wi-Fi TCP local (puerto 8888)** (uno como *Consola Operador* y otro como *Nodo Vehículo*, incluyendo pruebas **Celular físico ↔ Emulador Android Studio**) manteniendo **compatibilidad 100% a nivel de trama cifrada** con el firmware Arduino incluido en este repositorio.
 
 ---
 
@@ -14,7 +14,7 @@ La **misma APK** puede desplegarse en **2 dispositivos Android interconectados v
 |---|---|---|
 | **Plataforma y Lenguaje** | Android Studio + Kotlin + Gradle Kotlin DSL (`minSdk 24`) | Estándar oficial de desarrollo Android, tipado seguro, Kotlin Coroutines (`Dispatchers.IO`) para E/S Bluetooth sin bloquear el hilo UI. |
 | **Interfaz (UI)** | XML Views + ViewBinding + Material Design 3 | Cumple estándares de diseño Android (Material 3) con acceso seguro a vistas, componentes accesibles y soporte tema claro/oscuro. |
-| **Comunicación inalámbrica** | **Bluetooth Clásico SPP** (`UUID 00001101-0000-1000-8000-00805F9B34FB`) | Enlace punto a punto de baja latencia, bajo consumo y compatibilidad directa con el módulo serial **HC-05** y entre 2 teléfonos Android. |
+| **Comunicación inalámbrica** | **Bluetooth Clásico SPP** (`UUID 00001101-...`) + respaldo **Wi-Fi TCP (`:8888`)** | Enlace punto a punto de baja latencia compatible con **HC-05** y entre 2 celulares Android, más transporte **Wi-Fi TCP** con el mismo cifrado AES-128/CRC-16 para demostraciones Celular ↔ Emulador. |
 | **Autenticación y Base de Datos** | **Firebase Authentication + Cloud Firestore** | Autenticación cifrada sobre HTTPS/TLS, control de acceso por roles (RBAC), persistencia en la nube y consultas en tiempo real mediante `SnapshotListener`. |
 
 ---
@@ -181,9 +181,16 @@ app/src/main/java/cl/inacap/vehiculoiot/
 
 ### Demostración con 2 celulares Android (Bluetooth SPP)
 1. Instalar `app-debug.apk` en ambos teléfonos y emparejarlos en *Ajustes → Bluetooth*.
-2. **Teléfono 2:** iniciar sesión como Operador → elegir **Nodo Vehículo** → presionar **Iniciar Servidor SPP**.
-3. **Teléfono 1:** iniciar sesión como Operador → elegir **Consola Operador** → presionar **Conectar HC-05 / Nodo** y seleccionar el Teléfono 2.
+2. **Teléfono 2:** iniciar sesión como Operador → elegir **Nodo Vehículo** → presionar **Servidor BT**.
+3. **Teléfono 1:** iniciar sesión como Operador → elegir **Consola Operador** → presionar **BT SPP** y seleccionar el Teléfono 2.
 4. En **Actuador**, activar *Habilitar Motores* y probar el D-Pad; en el Teléfono 2 bajar la distancia a `< 15 cm` para validar el **Interbloqueo OT**, o usar *Simular Pérdida Heartbeat* en el Teléfono 1 para validar el **Fail-Safe (> 1000 ms)**.
+
+### Demostración Celular físico ↔ Emulador Android Studio (Wi-Fi TCP, puerto 8888)
+Ideal cuando solo se dispone de un teléfono físico y el emulador de Android Studio en la misma red Wi-Fi (usa exactamente el mismo protocolo cifrado AES-128-CBC + CRC-16 + Anti-Replay + Heartbeat 400 ms / Watchdog 1000 ms):
+1. Conectar el PC y el celular a la **misma red Wi-Fi**.
+2. **En el Celular físico:** iniciar sesión como Operador → elegir **Nodo Vehículo** → presionar **Wi-Fi TCP** y anotar la IP que muestra en pantalla (ej. `192.168.1.25:8888`).
+3. **En el Emulador:** iniciar sesión como Operador → dejar en **Consola Operador** → presionar **Wi-Fi TCP** → ingresar la IP del celular → **Conectar**.
+4. Conducir desde el Emulador, simular obstáculo `< 15 cm` desde el Celular y verificar telemetría y alertas en vivo en Cloud Firestore.
 
 ### Hardware físico Arduino (opcional)
 El firmware compatible sin librerías externas se encuentra en:

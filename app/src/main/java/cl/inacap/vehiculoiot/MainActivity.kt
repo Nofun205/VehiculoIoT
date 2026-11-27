@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -37,6 +40,7 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingBluetoothAction: (() -> Unit)? = null
     private var isSyncingModeToggle = false
+    private var lastWifiHost: String = ""
 
     private val bluetoothPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -137,6 +141,17 @@ class MainActivity : AppCompatActivity() {
                 discoverableLauncher.launch(intent)
             }
         }
+
+        binding.btnWifiAction.setOnClickListener {
+            val state = viewModel.liveState.value
+            if (state.operatingMode == OperatingMode.CONSOLE_OPERATOR) {
+                showWifiConnectDialog()
+            } else {
+                viewModel.startWifiVehicleNodeServer()
+                val ip = viewModel.getLocalIpv4Address() ?: "sin IP Wi-Fi"
+                showSnackbar("Servidor Wi-Fi TCP activo en $ip:8888")
+            }
+        }
     }
 
     private fun setupBottomNavigation(isFirstCreation: Boolean) {
@@ -229,12 +244,47 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.btn_bt_listen)
         }
 
+        binding.btnWifiAction.visibility = if (isActive) View.GONE else View.VISIBLE
+
         binding.btnDiscoverable.visibility =
-            if (state.operatingMode == OperatingMode.VEHICLE_NODE_SIMULATOR) {
+            if (!isActive && state.operatingMode == OperatingMode.VEHICLE_NODE_SIMULATOR) {
                 View.VISIBLE
             } else {
                 View.GONE
             }
+    }
+
+    private fun showWifiConnectDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.wifi_dialog_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(lastWifiHost)
+            setSelection(text.length)
+        }
+        val container = FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.wifi_dialog_title)
+            .setMessage(R.string.wifi_dialog_message)
+            .setView(container)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.wifi_dialog_connect) { _, _ ->
+                val raw = input.text?.toString()?.trim().orEmpty()
+                if (raw.isBlank()) {
+                    showSnackbar("Ingresa una IP válida (ej: 192.168.1.25).")
+                    return@setPositiveButton
+                }
+                val parts = raw.split(":")
+                val host = parts[0].trim()
+                val port = parts.getOrNull(1)?.toIntOrNull() ?: 8888
+                lastWifiHost = raw
+                viewModel.connectToWifiHost(host, port)
+            }
+            .show()
     }
 
     private fun ensureBluetoothReady(onReady: () -> Unit) {

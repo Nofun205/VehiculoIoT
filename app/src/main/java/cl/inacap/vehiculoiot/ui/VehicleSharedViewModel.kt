@@ -70,9 +70,19 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
         repository.connectToDevice(device)
     }
 
+    fun connectToWifiHost(host: String, port: Int = BluetoothSppRepository.WIFI_TCP_PORT) {
+        repository.connectToWifiHost(host, port)
+    }
+
     fun startVehicleNodeServer() {
         repository.startVehicleNodeServer()
     }
+
+    fun startWifiVehicleNodeServer() {
+        repository.startWifiVehicleNodeServer()
+    }
+
+    fun getLocalIpv4Address(): String? = repository.getLocalIpv4Address()
 
     fun disconnect() {
         repository.disconnect()
