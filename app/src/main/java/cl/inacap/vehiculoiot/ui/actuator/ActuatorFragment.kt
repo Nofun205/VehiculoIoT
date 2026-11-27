@@ -91,12 +91,14 @@ class ActuatorFragment : Fragment() {
             if (!v.isEnabled) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     v.isPressed = true
                     viewModel.sendDriveCommand(cmd)
                     true
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
                     v.isPressed = false
                     viewModel.sendDriveCommand(ProtocolFrame.CMD_STOP)
                     if (event.action == MotionEvent.ACTION_UP) {

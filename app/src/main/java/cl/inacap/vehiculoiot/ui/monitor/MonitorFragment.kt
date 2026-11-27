@@ -112,7 +112,7 @@ class MonitorFragment : Fragment() {
         binding.tvBtStatus.setTextColor(statusColor)
 
         binding.tvBtDetail.text =
-            "${state.statusDetail} • TX #${state.lastTxSeq} | RX #${state.lastRxSeq}"
+            "${state.statusDetail}\nTX #${state.lastTxSeq} | RX #${state.lastRxSeq}"
         binding.tvLastFrameLog.text = state.lastFrameLog
 
         val hbColor = if (state.heartbeatActive && !state.failSafeActivado) colorOk else colorDanger
