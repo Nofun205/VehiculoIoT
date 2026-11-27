@@ -42,6 +42,16 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
 
     private var historyListener: ListenerRegistration? = null
     private var lastFirestoreWriteMs: Long = 0L
+    private var lastPersistedSnapshot: PersistedSnapshot? = null
+
+    private data class PersistedSnapshot(
+        val distanciaCm: Int,
+        val velocidadPwm: Int,
+        val estadoMotor: String,
+        val modoConduccion: String,
+        val alertaOt: String,
+        val failSafeActivado: Boolean
+    )
 
     init {
         repository.onTelemetryUpdate = { state, isCritical ->
@@ -63,28 +73,34 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
     fun getPairedDevices(): List<BluetoothDevice> = repository.getPairedDevices()
 
     fun setOperatingMode(mode: OperatingMode) {
+        lastPersistedSnapshot = null
         repository.setOperatingMode(mode)
     }
 
     fun connectToDevice(device: BluetoothDevice) {
+        lastPersistedSnapshot = null
         repository.connectToDevice(device)
     }
 
     fun connectToWifiHost(host: String, port: Int = BluetoothSppRepository.WIFI_TCP_PORT) {
+        lastPersistedSnapshot = null
         repository.connectToWifiHost(host, port)
     }
 
     fun startVehicleNodeServer() {
+        lastPersistedSnapshot = null
         repository.startVehicleNodeServer()
     }
 
     fun startWifiVehicleNodeServer() {
+        lastPersistedSnapshot = null
         repository.startWifiVehicleNodeServer()
     }
 
     fun getLocalIpv4Address(): String? = repository.getLocalIpv4Address()
 
     fun disconnect() {
+        lastPersistedSnapshot = null
         repository.disconnect()
     }
 
@@ -135,14 +151,42 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
         _uiMessage.value = null
     }
 
+    @Synchronized
     private fun persistTelemetryIfNeeded(state: VehicleLiveState, isCritical: Boolean) {
         if (state.operatingMode != OperatingMode.CONSOLE_OPERATOR) return
+
+        val snapshot = PersistedSnapshot(
+            distanciaCm = state.distanciaCm,
+            velocidadPwm = state.velocidadPwm,
+            estadoMotor = state.estadoMotor,
+            modoConduccion = state.modoConduccion,
+            alertaOt = state.alertaOt,
+            failSafeActivado = state.failSafeActivado
+        )
+
+        // Evita llenar el historial con lecturas repetidas cuando el vehículo no cambió de estado
+        val previous = lastPersistedSnapshot
+        if (snapshot == previous) return
+
         val now = System.currentTimeMillis()
-        if (!isCritical && (now - lastFirestoreWriteMs) < FIRESTORE_THROTTLE_MS) return
-        lastFirestoreWriteMs = now
+        val hasSignificantChange = isCritical ||
+            previous == null ||
+            snapshot.estadoMotor != previous.estadoMotor ||
+            snapshot.velocidadPwm != previous.velocidadPwm ||
+            snapshot.modoConduccion != previous.modoConduccion ||
+            snapshot.failSafeActivado != previous.failSafeActivado ||
+            snapshot.alertaOt != previous.alertaOt
+
+        // Si solo cambió la distancia (ej. al arrastrar el slider), limita el guardado a cada 1.5 s
+        if (!hasSignificantChange && (now - lastFirestoreWriteMs) < DISTANCE_THROTTLE_MS) {
+            return
+        }
 
         val uid = Firebase.auth.currentUser?.uid ?: sessionManager.getUid().orEmpty()
         if (uid.isBlank()) return
+
+        lastPersistedSnapshot = snapshot
+        lastFirestoreWriteMs = now
 
         val record = Telemetria(
             timestamp = Timestamp.now(),
@@ -190,6 +234,6 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
     }
 
     companion object {
-        private const val FIRESTORE_THROTTLE_MS = 2000L
+        private const val DISTANCE_THROTTLE_MS = 1500L
     }
 }
