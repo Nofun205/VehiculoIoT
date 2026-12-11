@@ -66,6 +66,7 @@
 
         <!-- Modo de Conducción: Asistido / Manual -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDrivingMode"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
@@ -109,8 +110,9 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Slider Velocidad PWM (0% a 100%) -->
+        <!-- Velocidad de Motores (10 RPM fija en Arduino / Slider PWM en Simulador) -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardPwm"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
@@ -144,8 +146,19 @@
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="@color/iot_primary"
                         android:textStyle="bold"
-                        tools:text="60% (PWM 153)" />
+                        tools:text="10 RPM (Fija)" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvArduinoSpeedInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/arduino_fixed_speed_info"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
 
                 <com.google.android.material.slider.Slider
                     android:id="@+id/sliderPwm"
@@ -159,7 +172,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Panel Direccional D-Pad (Press and Hold) -->
+        <!-- Panel Direccional (F / B / S) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -189,18 +202,26 @@
                     android:layout_marginTop="4dp"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?android:attr/textColorSecondary"
-                    tools:text="Distancia: 50 cm • Motor: DETENIDO" />
+                    tools:text="Motor: DETENIDO (S) • Velocidad: 10 RPM" />
 
-                <!-- Fila Superior: Avanzar -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchHoldToMove"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/switch_hold_to_move"
+                    android:textAppearance="?attr/textAppearanceBodySmall" />
+
+                <!-- Fila Superior: Avanzar (F) -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnForward"
-                    android:layout_width="132dp"
+                    android:layout_width="match_parent"
                     android:layout_height="64dp"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="12dp"
                     android:text="@string/dpad_forward"
                     android:textStyle="bold" />
 
-                <!-- Fila Central: Izq / STOP / Der -->
+                <!-- Fila Central: Izq / DETENER (S) / Der -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -212,6 +233,7 @@
                         android:id="@+id/btnLeft"
                         android:layout_width="0dp"
                         android:layout_height="64dp"
+                        android:layout_marginEnd="10dp"
                         android:layout_weight="1"
                         android:text="@string/dpad_left"
                         android:textStyle="bold" />
@@ -221,7 +243,6 @@
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
                         android:layout_height="64dp"
-                        android:layout_marginHorizontal="10dp"
                         android:layout_weight="1"
                         android:text="@string/dpad_stop"
                         android:textStyle="bold" />
@@ -230,15 +251,16 @@
                         android:id="@+id/btnRight"
                         android:layout_width="0dp"
                         android:layout_height="64dp"
+                        android:layout_marginStart="10dp"
                         android:layout_weight="1"
                         android:text="@string/dpad_right"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Fila Inferior: Retroceder -->
+                <!-- Fila Inferior: Retroceder (B) -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBackward"
-                    android:layout_width="132dp"
+                    android:layout_width="match_parent"
                     android:layout_height="64dp"
                     android:layout_marginTop="10dp"
                     android:text="@string/dpad_backward"

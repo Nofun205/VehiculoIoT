@@ -108,6 +108,10 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
         repository.setMotorsEnabled(enabled)
     }
 
+    fun setHoldToMove(enabled: Boolean) {
+        repository.setHoldToMove(enabled)
+    }
+
     fun setDrivingMode(modo: String) {
         repository.setDrivingMode(modo)
     }
@@ -125,7 +129,7 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
 
     fun triggerEmergencyStop() {
         repository.triggerEmergencyStop()
-        _uiMessage.value = "PARADA DE EMERGENCIA enviada (PWM = 0)"
+        _uiMessage.value = "PARADA DE EMERGENCIA enviada ('S' • Motores detenidos)"
     }
 
     fun resetFailSafeSession() {
@@ -188,14 +192,24 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
         lastPersistedSnapshot = snapshot
         lastFirestoreWriteMs = now
 
+        val safeDistancia = state.distanciaCm.coerceIn(0, 500)
+        val safePwm = state.velocidadPwm.coerceIn(0, 255)
+        val safeEstadoMotor = state.estadoMotor.take(50).ifBlank { "DETENIDO" }
+        val safeModo = if (state.modoConduccion == Telemetria.MODO_MANUAL) {
+            Telemetria.MODO_MANUAL
+        } else {
+            Telemetria.MODO_ASISTIDO
+        }
+        val safeAlerta = state.alertaOt.take(200).ifBlank { Telemetria.ALERTA_OK }
+
         val record = Telemetria(
             timestamp = Timestamp.now(),
             operadorUid = uid,
-            distanciaCm = state.distanciaCm,
-            velocidadPwm = state.velocidadPwm,
-            estadoMotor = state.estadoMotor,
-            modoConduccion = state.modoConduccion,
-            alertaOt = state.alertaOt,
+            distanciaCm = safeDistancia,
+            velocidadPwm = safePwm,
+            estadoMotor = safeEstadoMotor,
+            modoConduccion = safeModo,
+            alertaOt = safeAlerta,
             failSafeActivado = state.failSafeActivado
         )
 

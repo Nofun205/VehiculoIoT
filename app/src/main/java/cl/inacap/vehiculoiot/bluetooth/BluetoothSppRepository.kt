@@ -53,32 +53,41 @@ enum class ConnectionStatus {
     ERROR
 }
 
+enum class LinkProtocol {
+    ARDUINO_HC05_PLAIN,
+    SECURE_AES128
+}
+
 data class VehicleLiveState(
     val operatingMode: OperatingMode = OperatingMode.CONSOLE_OPERATOR,
+    val linkProtocol: LinkProtocol = LinkProtocol.ARDUINO_HC05_PLAIN,
     val connectionStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val connectedDeviceName: String = "Sin conexión",
     val statusDetail: String = "Desconectado",
     val distanciaCm: Int = 50,
+    val hasLiveSensorReading: Boolean = false,
     val velocidadPwm: Int = 0,
     val pwmSliderPercent: Int = 60,
     val estadoMotor: String = "DETENIDO",
     val modoConduccion: String = Telemetria.MODO_ASISTIDO,
     val motoresHabilitados: Boolean = false,
+    val holdToMove: Boolean = false,
     val failSafeActivado: Boolean = false,
     val alertaOt: String = Telemetria.ALERTA_OK,
     val heartbeatActive: Boolean = false,
     val heartbeatPulseToggle: Boolean = false,
     val lastTxSeq: Long = 0,
     val lastRxSeq: Long = 0,
-    val lastFrameLog: String = "Sin tramas aún"
+    val lastFrameLog: String = "Sin comandos aún"
 )
 
 /**
  * Repositorio Bluetooth Clásico SPP (UUID estándar 00001101-0000-1000-8000-00805F9B34FB).
- * - Modo Consola Operador (Cliente SPP): conecta a Arduino/HC-05 o a un 2do Android en Modo Nodo Vehículo,
- *   envía tramas cifradas AES-128 [SEQ|CMD|VAL|CRC], emite Heartbeat cada 400 ms y procesa telemetría.
- * - Modo Nodo Vehículo (Servidor SPP): escucha conexiones entrantes en un 2do Android, descifra y valida
- *   CRC + anti-replay, aplica Interbloqueo OT (<15 cm en Asistido) y Watchdog Fail-Safe (>1000 ms sin latido).
+ * - Modo Consola Operador (Cliente BT SPP -> Arduino HC-05): envía comandos ASCII planos
+ *   'F' (Avanzar), 'B' (Retroceder) y 'S' (Detener) compatibles con el sketch de 2 motores
+ *   28BYJ-48 (10 RPM) + Sensor HC-SR04 (TRIG D6 / ECHO D7, corte reversa <= 20 cm) + Buzzer + LCD.
+ * - Modo Wi-Fi TCP / Nodo Vehículo (2do Android): usa tramas cifradas AES-128 [SEQ|CMD|VAL|CRC],
+ *   Heartbeat cada 400 ms, Interbloqueo OT (<= 20 cm) y Watchdog Fail-Safe (>1000 ms).
  */
 class BluetoothSppRepository(context: Context) {
 
@@ -125,6 +134,9 @@ class BluetoothSppRepository(context: Context) {
     @Volatile
     private var pauseHeartbeatForTest: Boolean = false
 
+    @Volatile
+    private var activeProtocol: LinkProtocol = LinkProtocol.ARDUINO_HC05_PLAIN
+
     var onTelemetryUpdate: ((VehicleLiveState, Boolean) -> Unit)? = null
 
     fun isBluetoothSupported(): Boolean = bluetoothAdapter != null
@@ -143,16 +155,24 @@ class BluetoothSppRepository(context: Context) {
     fun setOperatingMode(mode: OperatingMode) {
         if (_state.value.operatingMode == mode) return
         disconnect()
+        val defaultProtocol = if (mode == OperatingMode.CONSOLE_OPERATOR) {
+            LinkProtocol.ARDUINO_HC05_PLAIN
+        } else {
+            LinkProtocol.SECURE_AES128
+        }
+        activeProtocol = defaultProtocol
         _state.update {
             it.copy(
                 operatingMode = mode,
+                linkProtocol = defaultProtocol,
                 connectionStatus = ConnectionStatus.DISCONNECTED,
                 connectedDeviceName = "Sin conexión",
                 statusDetail = if (mode == OperatingMode.CONSOLE_OPERATOR) {
-                    "Modo Consola listo para conectar"
+                    "Modo Consola listo para conectar a HC-05 (F / B / S)"
                 } else {
                     "Modo Nodo Vehículo listo para escuchar"
                 },
+                hasLiveSensorReading = mode == OperatingMode.VEHICLE_NODE_SIMULATOR,
                 velocidadPwm = 0,
                 estadoMotor = "DETENIDO",
                 failSafeActivado = false,
@@ -163,17 +183,20 @@ class BluetoothSppRepository(context: Context) {
     }
 
     /**
-     * Modo Consola Operador: conecta como cliente Bluetooth SPP a HC-05 o 2do Android.
+     * Modo Consola Operador: conecta como cliente Bluetooth SPP a Arduino + HC-05 (protocolo F / B / S).
      */
     @SuppressLint("MissingPermission")
     fun connectToDevice(device: BluetoothDevice) {
         disconnect()
+        activeProtocol = LinkProtocol.ARDUINO_HC05_PLAIN
         _state.update {
             it.copy(
                 operatingMode = OperatingMode.CONSOLE_OPERATOR,
+                linkProtocol = LinkProtocol.ARDUINO_HC05_PLAIN,
                 connectionStatus = ConnectionStatus.CONNECTING,
                 connectedDeviceName = device.name ?: device.address,
-                statusDetail = "Conectando vía SPP a ${device.name ?: device.address}…",
+                statusDetail = "Conectando vía Bluetooth SPP (HC-05) a ${device.name ?: device.address}…",
+                hasLiveSensorReading = false,
                 failSafeActivado = false,
                 alertaOt = Telemetria.ALERTA_OK
             )
@@ -187,15 +210,15 @@ class BluetoothSppRepository(context: Context) {
                     // Ignorar si no tiene permiso SCAN en dispositivo antiguo
                 }
 
-                val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                socket.connect()
+                val socket = connectRfcommWithFallback(device)
                 activeSocket = socket
                 onStreamsEstablished(
                     input = socket.inputStream,
                     output = socket.outputStream,
                     peerName = device.name ?: device.address,
-                    transportLabel = "Bluetooth SPP",
-                    isServer = false
+                    transportLabel = "Bluetooth SPP (HC-05)",
+                    isServer = false,
+                    protocol = LinkProtocol.ARDUINO_HC05_PLAIN
                 )
             } catch (e: Exception) {
                 closeStreamsQuietly()
@@ -206,6 +229,23 @@ class BluetoothSppRepository(context: Context) {
                         heartbeatActive = false
                     )
                 }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectRfcommWithFallback(device: BluetoothDevice): BluetoothSocket {
+        return try {
+            val secureSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            secureSocket.connect()
+            secureSocket
+        } catch (primaryError: IOException) {
+            try {
+                val insecureSocket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                insecureSocket.connect()
+                insecureSocket
+            } catch (_: IOException) {
+                throw primaryError
             }
         }
     }
@@ -240,7 +280,8 @@ class BluetoothSppRepository(context: Context) {
                     output = socket.getOutputStream(),
                     peerName = "$cleanHost:$port",
                     transportLabel = "Wi-Fi TCP",
-                    isServer = false
+                    isServer = false,
+                    protocol = LinkProtocol.SECURE_AES128
                 )
             } catch (e: Exception) {
                 closeStreamsQuietly()
@@ -261,12 +302,15 @@ class BluetoothSppRepository(context: Context) {
     @SuppressLint("MissingPermission")
     fun startVehicleNodeServer() {
         disconnect()
+        activeProtocol = LinkProtocol.SECURE_AES128
         _state.update {
             it.copy(
                 operatingMode = OperatingMode.VEHICLE_NODE_SIMULATOR,
+                linkProtocol = LinkProtocol.SECURE_AES128,
                 connectionStatus = ConnectionStatus.LISTENING,
                 connectedDeviceName = "Esperando Consola…",
                 statusDetail = "Servidor SPP escuchando (UUID 1101)…",
+                hasLiveSensorReading = true,
                 velocidadPwm = 0,
                 estadoMotor = "DETENIDO",
                 failSafeActivado = false,
@@ -300,7 +344,8 @@ class BluetoothSppRepository(context: Context) {
                     output = clientSocket.outputStream,
                     peerName = remoteName,
                     transportLabel = "Bluetooth SPP",
-                    isServer = true
+                    isServer = true,
+                    protocol = LinkProtocol.SECURE_AES128
                 )
             } catch (e: Exception) {
                 if (isActive) {
@@ -322,13 +367,16 @@ class BluetoothSppRepository(context: Context) {
      */
     fun startWifiVehicleNodeServer(port: Int = WIFI_TCP_PORT) {
         disconnect()
+        activeProtocol = LinkProtocol.SECURE_AES128
         val localIp = getLocalIpv4Address() ?: "IP Wi-Fi no detectada"
         _state.update {
             it.copy(
                 operatingMode = OperatingMode.VEHICLE_NODE_SIMULATOR,
+                linkProtocol = LinkProtocol.SECURE_AES128,
                 connectionStatus = ConnectionStatus.LISTENING,
                 connectedDeviceName = "$localIp:$port",
                 statusDetail = "Servidor Wi-Fi TCP en $localIp:$port — esperando Consola…",
+                hasLiveSensorReading = true,
                 velocidadPwm = 0,
                 estadoMotor = "DETENIDO",
                 failSafeActivado = false,
@@ -360,7 +408,8 @@ class BluetoothSppRepository(context: Context) {
                     output = clientSocket.getOutputStream(),
                     peerName = remoteIp,
                     transportLabel = "Wi-Fi TCP",
-                    isServer = true
+                    isServer = true,
+                    protocol = LinkProtocol.SECURE_AES128
                 )
             } catch (e: Exception) {
                 if (isActive) {
@@ -402,37 +451,144 @@ class BluetoothSppRepository(context: Context) {
         output: OutputStream,
         peerName: String,
         transportLabel: String,
-        isServer: Boolean
+        isServer: Boolean,
+        protocol: LinkProtocol
     ) {
         outputStream = output
+        activeProtocol = protocol
         txSeqCounter.set(0L)
         lastRxSeq = 0L
         lastRxTimestampMs = System.currentTimeMillis()
         pauseHeartbeatForTest = false
 
+        val isPlainArduino = protocol == LinkProtocol.ARDUINO_HC05_PLAIN
+
         _state.update {
             it.copy(
+                linkProtocol = protocol,
                 connectionStatus = ConnectionStatus.CONNECTED,
                 connectedDeviceName = peerName,
-                statusDetail = if (isServer) {
-                    "Consola conectada vía $transportLabel: $peerName"
-                } else {
-                    "Conectado vía $transportLabel a $peerName"
+                statusDetail = when {
+                    isPlainArduino -> "Conectado vía $transportLabel • Comandos F / B / S"
+                    isServer -> "Consola conectada vía $transportLabel: $peerName"
+                    else -> "Conectado vía $transportLabel a $peerName"
                 },
+                hasLiveSensorReading = !isPlainArduino,
+                motoresHabilitados = if (isPlainArduino) true else it.motoresHabilitados,
+                velocidadPwm = 0,
+                estadoMotor = if (isPlainArduino) "DETENIDO (S)" else "DETENIDO",
                 failSafeActivado = false,
                 alertaOt = Telemetria.ALERTA_OK,
                 heartbeatActive = true,
                 lastTxSeq = 0,
                 lastRxSeq = 0,
-                lastFrameLog = "Enlace AES-128 ($transportLabel) activo"
+                lastFrameLog = if (isPlainArduino) {
+                    "Enlace HC-05 activo • Listo para enviar F / B / S"
+                } else {
+                    "Enlace AES-128 ($transportLabel) activo"
+                }
             )
         }
 
-        startReaderLoop(input, isServer)
-        if (isServer) {
-            startVehicleNodeWatchdogAndTelemetryLoop()
+        if (isPlainArduino) {
+            startPlainArduinoReaderLoop(input)
+            repoScope.launch {
+                // Garantiza estado inicial seguro (detenido y buzzer apagado) al conectar
+                sendPlainArduinoCommand(
+                    cmdChar = CMD_CHAR_STOP,
+                    motorLabel = "DETENIDO (S)",
+                    activePwm = 0,
+                    alertText = Telemetria.ALERTA_OK,
+                    logTelemetry = true
+                )
+            }
         } else {
-            startConsoleHeartbeatLoop()
+            startReaderLoop(input, isServer)
+            if (isServer) {
+                startVehicleNodeWatchdogAndTelemetryLoop()
+            } else {
+                startConsoleHeartbeatLoop()
+            }
+        }
+    }
+
+    /**
+     * Lector para Arduino HC-05 en protocolo plano (F / B / S).
+     * Acepta telemetría simple de distancia desde Arduino, por ejemplo:
+     *   - "D:45" / "DIST:45" / "45"
+     *   - "D:999" o "SIN_ECO" (sin eco > 350 cm)
+     *   - "OBSTACULO" / "ALERTA"
+     */
+    private fun startPlainArduinoReaderLoop(inputStream: InputStream) {
+        readerJob?.cancel()
+        readerJob = repoScope.launch {
+            try {
+                val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
+                while (isActive) {
+                    val line = reader.readLine() ?: break
+                    val trimmed = line.trim()
+                    if (trimmed.isEmpty()) continue
+
+                    lastRxTimestampMs = System.currentTimeMillis()
+                    lastRxSeq += 1L
+
+                    val upper = trimmed.uppercase()
+                    val isNoEcho = upper.contains("SIN_ECO") || upper.contains("---")
+                    val parsedDist = Regex("(\\d{1,3})").find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    val isObstacleMsg = upper.contains("OBSTACULO") || upper.contains("ALERTA")
+                    val hasDistValue = isNoEcho || parsedDist != null
+
+                    var isCriticalEvent = false
+                    _state.update { current ->
+                        val updatedDist = when {
+                            isNoEcho -> MAX_SENSOR_DISTANCE_CM
+                            parsedDist == null -> current.distanciaCm
+                            parsedDist >= 999 -> MAX_SENSOR_DISTANCE_CM
+                            else -> parsedDist.coerceIn(0, MAX_SENSOR_DISTANCE_CM)
+                        }
+                        val isNearObstacle = isObstacleMsg ||
+                            (hasDistValue && updatedDist <= OT_INTERLOCK_DISTANCE_CM)
+                        val isReversing = current.estadoMotor.startsWith("RETROCEDIENDO")
+                        val stopForObstacle = isNearObstacle && isReversing
+
+                        val updatedAlert = when {
+                            isNearObstacle -> "OBSTÁCULO DETECTADO: $updatedDist cm (≤ $OT_INTERLOCK_DISTANCE_CM cm)"
+                            hasDistValue && updatedDist <= BUZZER_ALERT_DISTANCE_CM ->
+                                "PRECAUCIÓN: Objeto a $updatedDist cm (alerta ≤ $BUZZER_ALERT_DISTANCE_CM cm)"
+                            hasDistValue -> Telemetria.ALERTA_OK
+                            else -> current.alertaOt
+                        }
+                        val updatedMotor = if (stopForObstacle) {
+                            "DETENIDO POR OBSTÁCULO"
+                        } else {
+                            current.estadoMotor
+                        }
+
+                        isCriticalEvent = isNearObstacle ||
+                            (updatedMotor != current.estadoMotor) ||
+                            (updatedAlert != current.alertaOt)
+
+                        current.copy(
+                            distanciaCm = updatedDist,
+                            hasLiveSensorReading = current.hasLiveSensorReading || hasDistValue,
+                            velocidadPwm = if (stopForObstacle) 0 else current.velocidadPwm,
+                            estadoMotor = updatedMotor,
+                            alertaOt = updatedAlert,
+                            lastRxSeq = lastRxSeq,
+                            lastFrameLog = "RX HC-05: $trimmed"
+                        )
+                    }
+
+                    if (hasDistValue || isObstacleMsg) {
+                        onTelemetryUpdate?.invoke(_state.value, isCriticalEvent)
+                    }
+                }
+                handleUnexpectedLinkLoss(isServer = false)
+            } catch (_: IOException) {
+                if (isActive) {
+                    handleUnexpectedLinkLoss(isServer = false)
+                }
+            }
         }
     }
 
@@ -572,17 +728,17 @@ class BluetoothSppRepository(context: Context) {
                         sendCurrentVehicleTelemetry()
                     }
                 } else {
-                    // Verificar Interbloqueo OT en tiempo real si el obstáculo se acerca mientras avanza
+                    // Verificar Interbloqueo OT en tiempo real si el obstáculo se acerca en reversa (<= 20 cm)
                     val current = _state.value
-                    if (current.estadoMotor == "AVANZANDO" &&
+                    if (current.estadoMotor.startsWith("RETROCEDIENDO") &&
                         current.modoConduccion == Telemetria.MODO_ASISTIDO &&
-                        current.distanciaCm < OT_INTERLOCK_DISTANCE_CM
+                        current.distanciaCm <= OT_INTERLOCK_DISTANCE_CM
                     ) {
                         _state.update {
                             it.copy(
                                 velocidadPwm = 0,
                                 estadoMotor = "BLOQUEADO OT",
-                                alertaOt = "INTERBLOQUEO OT: Obstáculo a ${current.distanciaCm} cm (<15 cm). Avance bloqueado."
+                                alertaOt = "INTERBLOQUEO OT: Obstáculo a ${current.distanciaCm} cm (≤ 20 cm). Reversa bloqueada."
                             )
                         }
                         sendCurrentVehicleTelemetry()
@@ -707,16 +863,16 @@ class BluetoothSppRepository(context: Context) {
                             lastFrameLog = logText
                         )
                     }
-                } else if (frame.cmd == ProtocolFrame.CMD_FORWARD &&
+                } else if (frame.cmd == ProtocolFrame.CMD_BACKWARD &&
                     current.modoConduccion == Telemetria.MODO_ASISTIDO &&
-                    current.distanciaCm < OT_INTERLOCK_DISTANCE_CM
+                    current.distanciaCm <= OT_INTERLOCK_DISTANCE_CM
                 ) {
                     _state.update {
                         it.copy(
                             lastRxSeq = frame.seq,
                             velocidadPwm = 0,
                             estadoMotor = "BLOQUEADO OT",
-                            alertaOt = "INTERBLOQUEO OT: Obstáculo a ${current.distanciaCm} cm (<15 cm). Avance bloqueado.",
+                            alertaOt = "INTERBLOQUEO OT: Obstáculo a ${current.distanciaCm} cm (≤ 20 cm). Reversa bloqueada.",
                             lastFrameLog = logText
                         )
                     }
@@ -761,11 +917,12 @@ class BluetoothSppRepository(context: Context) {
         val isCriticalChange = failSafe != prev.failSafeActivado ||
             alerta != prev.alertaOt ||
             estadoMotor != prev.estadoMotor ||
-            (dist < OT_INTERLOCK_DISTANCE_CM && prev.distanciaCm >= OT_INTERLOCK_DISTANCE_CM)
+            (dist <= OT_INTERLOCK_DISTANCE_CM && prev.distanciaCm > OT_INTERLOCK_DISTANCE_CM)
 
         _state.update {
             it.copy(
                 distanciaCm = dist,
+                hasLiveSensorReading = true,
                 velocidadPwm = pwm,
                 estadoMotor = estadoMotor,
                 modoConduccion = modo,
@@ -813,21 +970,43 @@ class BluetoothSppRepository(context: Context) {
 
     // ---- Comandos emitidos desde la Consola Operador ----
 
+    fun setHoldToMove(enabled: Boolean) {
+        _state.update { it.copy(holdToMove = enabled) }
+    }
+
     fun setMotorsEnabled(enabled: Boolean) {
+        val current = _state.value
+        val isPlainArduino = current.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN
         _state.update {
             it.copy(
                 motoresHabilitados = enabled,
                 velocidadPwm = if (enabled) it.velocidadPwm else 0,
-                estadoMotor = if (enabled) it.estadoMotor else "DETENIDO"
+                estadoMotor = when {
+                    enabled -> it.estadoMotor
+                    isPlainArduino -> "DETENIDO (S)"
+                    else -> "DETENIDO"
+                }
             )
         }
-        if (_state.value.connectionStatus == ConnectionStatus.CONNECTED &&
-            _state.value.operatingMode == OperatingMode.CONSOLE_OPERATOR
+        if (current.connectionStatus == ConnectionStatus.CONNECTED &&
+            current.operatingMode == OperatingMode.CONSOLE_OPERATOR
         ) {
             repoScope.launch {
-                sendEncryptedFrame(ProtocolFrame.CMD_ENABLE, if (enabled) "1" else "0")
-                if (!enabled) {
-                    sendEncryptedFrame(ProtocolFrame.CMD_STOP, "0")
+                if (isPlainArduino) {
+                    if (!enabled) {
+                        sendPlainArduinoCommand(
+                            cmdChar = CMD_CHAR_STOP,
+                            motorLabel = "DETENIDO (S)",
+                            activePwm = 0,
+                            alertText = Telemetria.ALERTA_OK,
+                            logTelemetry = true
+                        )
+                    }
+                } else {
+                    sendEncryptedFrame(ProtocolFrame.CMD_ENABLE, if (enabled) "1" else "0")
+                    if (!enabled) {
+                        sendEncryptedFrame(ProtocolFrame.CMD_STOP, "0")
+                    }
                 }
             }
         }
@@ -835,8 +1014,10 @@ class BluetoothSppRepository(context: Context) {
 
     fun setDrivingMode(modo: String) {
         _state.update { it.copy(modoConduccion = modo) }
-        if (_state.value.connectionStatus == ConnectionStatus.CONNECTED &&
-            _state.value.operatingMode == OperatingMode.CONSOLE_OPERATOR
+        val current = _state.value
+        if (current.connectionStatus == ConnectionStatus.CONNECTED &&
+            current.operatingMode == OperatingMode.CONSOLE_OPERATOR &&
+            current.linkProtocol == LinkProtocol.SECURE_AES128
         ) {
             repoScope.launch {
                 sendEncryptedFrame(
@@ -865,11 +1046,14 @@ class BluetoothSppRepository(context: Context) {
         if (!s.motoresHabilitados && cmd != ProtocolFrame.CMD_STOP && cmd != ProtocolFrame.CMD_EMERGENCY) {
             return "Habilita el switch maestro de motores primero."
         }
-        if (cmd == ProtocolFrame.CMD_FORWARD &&
+
+        // Interbloqueo OT en reversa (<= 20 cm) si hay lectura activa del sensor
+        if (cmd == ProtocolFrame.CMD_BACKWARD &&
+            s.hasLiveSensorReading &&
             s.modoConduccion == Telemetria.MODO_ASISTIDO &&
-            s.distanciaCm < OT_INTERLOCK_DISTANCE_CM
+            s.distanciaCm <= OT_INTERLOCK_DISTANCE_CM
         ) {
-            val alert = "INTERBLOQUEO OT: Obstáculo a ${s.distanciaCm} cm (<15 cm). Avance bloqueado."
+            val alert = "INTERBLOQUEO OT: Obstáculo a ${s.distanciaCm} cm (≤ 20 cm). Reversa bloqueada."
             _state.update {
                 it.copy(
                     velocidadPwm = 0,
@@ -878,8 +1062,63 @@ class BluetoothSppRepository(context: Context) {
                 )
             }
             onTelemetryUpdate?.invoke(_state.value, true)
-            repoScope.launch { sendEncryptedFrame(ProtocolFrame.CMD_STOP, "0") }
+            repoScope.launch {
+                if (s.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN) {
+                    sendPlainArduinoCommand(CMD_CHAR_STOP, "BLOQUEADO OT", 0, alert, logTelemetry = false)
+                } else {
+                    sendEncryptedFrame(ProtocolFrame.CMD_STOP, "0")
+                }
+            }
             return alert
+        }
+
+        if (s.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN) {
+            when (cmd) {
+                ProtocolFrame.CMD_FORWARD -> {
+                    repoScope.launch {
+                        sendPlainArduinoCommand(
+                            cmdChar = CMD_CHAR_FORWARD,
+                            motorLabel = "AVANZANDO (F)",
+                            activePwm = STEPPER_ACTIVE_PWM,
+                            alertText = Telemetria.ALERTA_OK,
+                            logTelemetry = true
+                        )
+                    }
+                }
+
+                ProtocolFrame.CMD_BACKWARD -> {
+                    repoScope.launch {
+                        sendPlainArduinoCommand(
+                            cmdChar = CMD_CHAR_BACKWARD,
+                            motorLabel = "RETROCEDIENDO (B)",
+                            activePwm = STEPPER_ACTIVE_PWM,
+                            alertText = Telemetria.ALERTA_OK,
+                            logTelemetry = true
+                        )
+                    }
+                }
+
+                ProtocolFrame.CMD_STOP -> {
+                    repoScope.launch {
+                        sendPlainArduinoCommand(
+                            cmdChar = CMD_CHAR_STOP,
+                            motorLabel = "DETENIDO (S)",
+                            activePwm = 0,
+                            alertText = Telemetria.ALERTA_OK,
+                            logTelemetry = true
+                        )
+                    }
+                }
+
+                ProtocolFrame.CMD_EMERGENCY -> {
+                    triggerEmergencyStop()
+                }
+
+                ProtocolFrame.CMD_LEFT, ProtocolFrame.CMD_RIGHT -> {
+                    return "El vehículo Arduino solo admite Avanzar (F), Retroceder (B) y Detener (S)."
+                }
+            }
+            return null
         }
 
         val pwmValue = if (cmd == ProtocolFrame.CMD_STOP || cmd == ProtocolFrame.CMD_EMERGENCY) {
@@ -895,12 +1134,17 @@ class BluetoothSppRepository(context: Context) {
     }
 
     fun triggerEmergencyStop() {
+        val isPlainArduino = _state.value.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN
         _state.update {
             it.copy(
                 motoresHabilitados = false,
                 velocidadPwm = 0,
-                estadoMotor = "PARADA EMERGENCIA",
-                alertaOt = "PARADA DE EMERGENCIA ACTIVADA"
+                estadoMotor = if (isPlainArduino) "PARADA EMERGENCIA (S)" else "PARADA EMERGENCIA",
+                alertaOt = if (isPlainArduino) {
+                    "PARADA DE EMERGENCIA ACTIVADA ('S')"
+                } else {
+                    "PARADA DE EMERGENCIA ACTIVADA"
+                }
             )
         }
         onTelemetryUpdate?.invoke(_state.value, true)
@@ -908,24 +1152,45 @@ class BluetoothSppRepository(context: Context) {
             _state.value.operatingMode == OperatingMode.CONSOLE_OPERATOR
         ) {
             repoScope.launch {
-                sendEncryptedFrame(ProtocolFrame.CMD_EMERGENCY, "0")
+                if (isPlainArduino) {
+                    sendPlainArduinoCommand(
+                        cmdChar = CMD_CHAR_STOP,
+                        motorLabel = "PARADA EMERGENCIA (S)",
+                        activePwm = 0,
+                        alertText = "PARADA DE EMERGENCIA ACTIVADA ('S')",
+                        logTelemetry = false
+                    )
+                } else {
+                    sendEncryptedFrame(ProtocolFrame.CMD_EMERGENCY, "0")
+                }
             }
         }
     }
 
     fun resetFailSafeSession() {
         pauseHeartbeatForTest = false
-        if (_state.value.connectionStatus == ConnectionStatus.CONNECTED &&
-            _state.value.operatingMode == OperatingMode.CONSOLE_OPERATOR
+        val current = _state.value
+        if (current.connectionStatus == ConnectionStatus.CONNECTED &&
+            current.operatingMode == OperatingMode.CONSOLE_OPERATOR
         ) {
             repoScope.launch {
-                sendEncryptedFrame(ProtocolFrame.CMD_RESET_FAILSAFE, "0")
+                if (current.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN) {
+                    sendPlainArduinoCommand(
+                        cmdChar = CMD_CHAR_STOP,
+                        motorLabel = "DETENIDO (S)",
+                        activePwm = 0,
+                        alertText = Telemetria.ALERTA_OK,
+                        logTelemetry = true
+                    )
+                } else {
+                    sendEncryptedFrame(ProtocolFrame.CMD_RESET_FAILSAFE, "0")
+                }
             }
         }
         _state.update {
             it.copy(
                 failSafeActivado = false,
-                estadoMotor = "DETENIDO",
+                estadoMotor = if (it.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN) "DETENIDO (S)" else "DETENIDO",
                 velocidadPwm = 0,
                 alertaOt = Telemetria.ALERTA_OK
             )
@@ -941,11 +1206,51 @@ class BluetoothSppRepository(context: Context) {
     }
 
     /**
-     * Modo Nodo Vehículo (2do Android): permite ajustar en vivo la distancia simulada del HC-SR04.
+     * Modo Nodo Vehículo (2do Android): permite ajustar en vivo la distancia simulada del sensor.
      */
     fun setSimulatedSensorDistanceCm(distanceCm: Int) {
         val clamped = distanceCm.coerceIn(2, 100)
-        _state.update { it.copy(distanciaCm = clamped) }
+        _state.update { it.copy(distanciaCm = clamped, hasLiveSensorReading = true) }
+    }
+
+    private suspend fun sendPlainArduinoCommand(
+        cmdChar: Char,
+        motorLabel: String,
+        activePwm: Int,
+        alertText: String,
+        logTelemetry: Boolean
+    ): Boolean {
+        val stream = outputStream ?: return false
+        val ok = withContext(Dispatchers.IO) {
+            writeMutex.withLock {
+                try {
+                    stream.write(cmdChar.code)
+                    stream.flush()
+                    true
+                } catch (_: IOException) {
+                    false
+                }
+            }
+        }
+        if (!ok) {
+            handleUnexpectedLinkLoss(isServer = false)
+            return false
+        }
+
+        val seq = txSeqCounter.incrementAndGet()
+        _state.update {
+            it.copy(
+                velocidadPwm = activePwm.coerceIn(0, 255),
+                estadoMotor = motorLabel,
+                alertaOt = alertText,
+                lastTxSeq = seq,
+                lastFrameLog = "TX #$seq '$cmdChar' → $motorLabel"
+            )
+        }
+        if (logTelemetry) {
+            onTelemetryUpdate?.invoke(_state.value, true)
+        }
+        return true
     }
 
     private suspend fun sendEncryptedFrame(cmd: String, value: String): Boolean {
@@ -977,6 +1282,17 @@ class BluetoothSppRepository(context: Context) {
     }
 
     fun disconnect() {
+        // Si estamos conectados al Arduino HC-05, enviar 'S' antes de cerrar el socket para detener motores
+        if (activeProtocol == LinkProtocol.ARDUINO_HC05_PLAIN) {
+            try {
+                outputStream?.let { stream ->
+                    stream.write(CMD_CHAR_STOP.code)
+                    stream.flush()
+                }
+            } catch (_: IOException) {
+            }
+        }
+
         connectionJob?.cancel()
         readerJob?.cancel()
         heartbeatJob?.cancel()
@@ -1040,6 +1356,13 @@ class BluetoothSppRepository(context: Context) {
         const val HEARTBEAT_INTERVAL_MS = 400L
         const val WATCHDOG_TIMEOUT_MS = 1000L
         const val CONSOLE_RX_TIMEOUT_MS = 2500L
-        const val OT_INTERLOCK_DISTANCE_CM = 15
+        const val OT_INTERLOCK_DISTANCE_CM = 20
+        const val BUZZER_ALERT_DISTANCE_CM = 30
+        const val MAX_SENSOR_DISTANCE_CM = 400
+        const val STEPPER_RPM = 10
+        const val STEPPER_ACTIVE_PWM = 170
+        const val CMD_CHAR_FORWARD = 'F'
+        const val CMD_CHAR_BACKWARD = 'B'
+        const val CMD_CHAR_STOP = 'S'
     }
 }

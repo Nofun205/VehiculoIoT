@@ -12,6 +12,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import cl.inacap.vehiculoiot.R
+import cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository
+import cl.inacap.vehiculoiot.bluetooth.LinkProtocol
 import cl.inacap.vehiculoiot.bluetooth.OperatingMode
 import cl.inacap.vehiculoiot.bluetooth.VehicleLiveState
 import cl.inacap.vehiculoiot.databinding.FragmentActuatorBinding
@@ -51,6 +53,12 @@ class ActuatorFragment : Fragment() {
             }
         }
 
+        binding.switchHoldToMove.setOnCheckedChangeListener { _, isChecked ->
+            if (!isSyncingUi) {
+                viewModel.setHoldToMove(isChecked)
+            }
+        }
+
         binding.rgDrivingMode.setOnCheckedChangeListener { _, checkedId ->
             if (!isSyncingUi) {
                 val modo = if (checkedId == R.id.rbManual) {
@@ -70,11 +78,11 @@ class ActuatorFragment : Fragment() {
             }
         }
 
-        // Comportamiento press-and-hold en el D-Pad: al soltar envía detención automática (STP)
-        bindPressAndHold(binding.btnForward, ProtocolFrame.CMD_FORWARD)
-        bindPressAndHold(binding.btnBackward, ProtocolFrame.CMD_BACKWARD)
-        bindPressAndHold(binding.btnLeft, ProtocolFrame.CMD_LEFT)
-        bindPressAndHold(binding.btnRight, ProtocolFrame.CMD_RIGHT)
+        // Soporta modo continuo (por defecto para motores 28BYJ-48 a 10 RPM) o mantener presionado
+        bindDirectionalControl(binding.btnForward, ProtocolFrame.CMD_FORWARD)
+        bindDirectionalControl(binding.btnBackward, ProtocolFrame.CMD_BACKWARD)
+        bindDirectionalControl(binding.btnLeft, ProtocolFrame.CMD_LEFT)
+        bindDirectionalControl(binding.btnRight, ProtocolFrame.CMD_RIGHT)
 
         binding.btnStop.setOnClickListener {
             viewModel.sendDriveCommand(ProtocolFrame.CMD_STOP)
@@ -86,12 +94,15 @@ class ActuatorFragment : Fragment() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun bindPressAndHold(button: MaterialButton, cmd: String) {
+    private fun bindDirectionalControl(button: MaterialButton, cmd: String) {
         button.setOnTouchListener { v, event ->
             if (!v.isEnabled) return@setOnTouchListener false
+            val holdToMove = viewModel.liveState.value.holdToMove
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    if (holdToMove) {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
                     v.isPressed = true
                     viewModel.sendDriveCommand(cmd)
                     true
@@ -100,7 +111,9 @@ class ActuatorFragment : Fragment() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.parent?.requestDisallowInterceptTouchEvent(false)
                     v.isPressed = false
-                    viewModel.sendDriveCommand(ProtocolFrame.CMD_STOP)
+                    if (holdToMove) {
+                        viewModel.sendDriveCommand(ProtocolFrame.CMD_STOP)
+                    }
                     if (event.action == MotionEvent.ACTION_UP) {
                         v.performClick()
                     }
@@ -126,6 +139,8 @@ class ActuatorFragment : Fragment() {
         isSyncingUi = true
         try {
             val isConsole = state.operatingMode == OperatingMode.CONSOLE_OPERATOR
+            val isPlainArduino = state.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN
+
             binding.tvVehicleNodeNotice.visibility = if (isConsole) View.GONE else View.VISIBLE
 
             binding.switchEnableMotors.isEnabled = isConsole && !state.failSafeActivado
@@ -133,6 +148,13 @@ class ActuatorFragment : Fragment() {
                 binding.switchEnableMotors.isChecked = state.motoresHabilitados
             }
 
+            binding.switchHoldToMove.isEnabled = isConsole
+            if (binding.switchHoldToMove.isChecked != state.holdToMove) {
+                binding.switchHoldToMove.isChecked = state.holdToMove
+            }
+
+            // En modo Arduino HC-05 el umbral de 20 cm en reversa y los 10 RPM son fijos en el sketch
+            binding.cardDrivingMode.visibility = if (isPlainArduino) View.GONE else View.VISIBLE
             binding.rbAsistido.isEnabled = isConsole
             binding.rbManual.isEnabled = isConsole
             val targetRadioId = if (state.modoConduccion == Telemetria.MODO_MANUAL) {
@@ -144,27 +166,44 @@ class ActuatorFragment : Fragment() {
                 binding.rgDrivingMode.check(targetRadioId)
             }
 
-            binding.sliderPwm.isEnabled = isConsole
-            val sliderFloat = state.pwmSliderPercent.toFloat().coerceIn(0f, 100f)
-            if (binding.sliderPwm.value != sliderFloat) {
-                binding.sliderPwm.value = sliderFloat
+            if (isPlainArduino) {
+                binding.sliderPwm.visibility = View.GONE
+                binding.tvArduinoSpeedInfo.visibility = View.VISIBLE
+                binding.tvPwmValue.text = "${BluetoothSppRepository.STEPPER_RPM} RPM (Fija)"
+            } else {
+                binding.sliderPwm.visibility = View.VISIBLE
+                binding.tvArduinoSpeedInfo.visibility = View.GONE
+                binding.sliderPwm.isEnabled = isConsole
+                val sliderFloat = state.pwmSliderPercent.toFloat().coerceIn(0f, 100f)
+                if (binding.sliderPwm.value != sliderFloat) {
+                    binding.sliderPwm.value = sliderFloat
+                }
+                updatePwmLabel(state.pwmSliderPercent)
             }
-            updatePwmLabel(state.pwmSliderPercent)
+
+            // En el sketch Arduino solo existen 'F', 'B' y 'S' (ambos motores giran juntos)
+            val turnVisibility = if (isPlainArduino) View.GONE else View.VISIBLE
+            binding.btnLeft.visibility = turnVisibility
+            binding.btnRight.visibility = turnVisibility
 
             val canDrive = isConsole && state.motoresHabilitados && !state.failSafeActivado
-            val forwardBlockedByOt = state.modoConduccion == Telemetria.MODO_ASISTIDO &&
-                state.distanciaCm < 15
+            val reverseBlockedByOt = state.hasLiveSensorReading &&
+                state.modoConduccion == Telemetria.MODO_ASISTIDO &&
+                state.distanciaCm <= BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM
 
-            binding.btnForward.isEnabled = canDrive && !forwardBlockedByOt
-            binding.btnBackward.isEnabled = canDrive
-            binding.btnLeft.isEnabled = canDrive
-            binding.btnRight.isEnabled = canDrive
+            binding.btnForward.isEnabled = canDrive
+            binding.btnBackward.isEnabled = canDrive && !reverseBlockedByOt
+            binding.btnLeft.isEnabled = canDrive && !isPlainArduino
+            binding.btnRight.isEnabled = canDrive && !isPlainArduino
             binding.btnStop.isEnabled = isConsole
             binding.btnEmergencyStop.isEnabled = isConsole
 
-            val otNote = if (forwardBlockedByOt) " • AVANCE BLOQUEADO (<15 cm)" else ""
-            binding.tvActuatorLiveStatus.text =
+            val otNote = if (reverseBlockedByOt) " • REVERSA BLOQUEADA (≤ 20 cm)" else ""
+            binding.tvActuatorLiveStatus.text = if (isPlainArduino && !state.hasLiveSensorReading) {
+                "Motor: ${state.estadoMotor} • Sensor reversa activo en Arduino (≤ 20 cm)"
+            } else {
                 "Distancia: ${state.distanciaCm} cm • Motor: ${state.estadoMotor}$otNote"
+            }
         } finally {
             isSyncingUi = false
         }

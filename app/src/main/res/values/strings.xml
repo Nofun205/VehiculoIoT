@@ -61,15 +61,15 @@
     <string name="bt_no_paired_devices">No hay dispositivos Bluetooth vinculados. Empareja el HC-05 o el segundo celular en Ajustes de Bluetooth.</string>
 
     <!-- MonitorFragment -->
-    <string name="card_bt_title">Enlace Bluetooth SPP / Wi-Fi TCP (AES-128)</string>
-    <string name="heartbeat_label">Heartbeat (400 ms)</string>
-    <string name="card_sensor_title">Sensor Ultrasónico HC-SR04</string>
-    <string name="sensor_threshold_hint">Interbloqueo OT activo si distancia &lt; 15 cm en modo Asistido</string>
+    <string name="card_bt_title">Enlace Bluetooth HC-05 (F / B / S) / Wi-Fi TCP</string>
+    <string name="heartbeat_label">Enlace activo</string>
+    <string name="card_sensor_title">Sensor Ultrasónico HC-SR04 (TRIG D6 / ECHO D7)</string>
+    <string name="sensor_threshold_hint">Reversa (B): alerta sonora ≤ 30 cm y frenado automático ≤ 20 cm en Arduino</string>
     <string name="card_simulator_title">Simulador Nodo Vehículo (2do Android)</string>
     <string name="simulator_distance_label">Distancia simulada HC-SR04: %1$d cm</string>
     <string name="simulator_watchdog_info">Watchdog Fail-Safe activo: corte automático si pasan &gt; 1000 ms sin Heartbeat.</string>
     <string name="card_telemetry_title">Telemetría en Vivo</string>
-    <string name="card_alerts_title">Alertas de Seguridad OT / ISO 27400</string>
+    <string name="card_alerts_title">Alertas de Seguridad OT / Proximidad</string>
     <string name="card_history_title">Historial en Tiempo Real (Firestore)</string>
     <string name="history_empty">Aún no hay lecturas guardadas en telemetria_sensores.</string>
     <string name="btn_reset_failsafe">Reiniciar Sesión Fail-Safe</string>
@@ -77,19 +77,21 @@
     <string name="btn_resume_heartbeat">Reanudar Heartbeat</string>
 
     <!-- ActuatorFragment -->
-    <string name="card_master_title">Control Maestro OT</string>
+    <string name="card_master_title">Control Maestro de Motores (2x 28BYJ-48)</string>
     <string name="switch_enable_motors">Habilitar Motores</string>
-    <string name="switch_enable_motors_desc">Bloquea el envío de comandos direccionales mientras esté desactivado.</string>
+    <string name="switch_enable_motors_desc">Al desactivar envía \'S\' y bloquea los comandos direccionales.</string>
     <string name="card_driving_mode_title">Modo de Conducción</string>
-    <string name="mode_asistido">Asistido (Interbloqueo &lt; 15 cm)</string>
-    <string name="mode_manual">Manual (Sin interbloqueo)</string>
-    <string name="card_pwm_title">Velocidad PWM</string>
-    <string name="card_dpad_title">Panel Direccional (Mantener presionado)</string>
-    <string name="dpad_forward">Avanzar</string>
-    <string name="dpad_backward">Retroceder</string>
+    <string name="mode_asistido">Asistido (Protección reversa ≤ 20 cm)</string>
+    <string name="mode_manual">Manual (Sin interbloqueo en app)</string>
+    <string name="card_pwm_title">Velocidad de Motores</string>
+    <string name="arduino_fixed_speed_info">Velocidad fija configurada en Arduino: 10 RPM (Motor 1 D2-D5 + Motor 2 A0-A3)</string>
+    <string name="card_dpad_title">Panel de Movimiento (Arduino HC-05)</string>
+    <string name="switch_hold_to_move">Detener al soltar botón (mantener presionado)</string>
+    <string name="dpad_forward">Avanzar (F)</string>
+    <string name="dpad_backward">Retroceder (B)</string>
     <string name="dpad_left">Izq</string>
     <string name="dpad_right">Der</string>
-    <string name="dpad_stop">STOP</string>
-    <string name="btn_emergency_stop">PARADA DE EMERGENCIA</string>
+    <string name="dpad_stop">DETENER (S)</string>
+    <string name="btn_emergency_stop">PARADA DE EMERGENCIA (S)</string>
     <string name="actuator_vehicle_node_notice">Estás en Modo Nodo Vehículo (Servidor BT / Wi-Fi). Cambia a "Consola Operador" arriba para conducir remotamente.</string>
 </resources>

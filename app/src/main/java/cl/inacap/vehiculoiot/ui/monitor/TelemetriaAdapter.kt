@@ -45,7 +45,7 @@ class TelemetriaAdapter :
                 "Modo: ${item.modoConduccion} • ${item.alertaOt}$failSafeTag"
 
             val hasAlert = item.failSafeActivado ||
-                item.distanciaCm < 15 ||
+                item.distanciaCm <= cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM ||
                 !item.alertaOt.equals(Telemetria.ALERTA_OK, ignoreCase = true)
 
             val summaryColor = if (hasAlert) {
