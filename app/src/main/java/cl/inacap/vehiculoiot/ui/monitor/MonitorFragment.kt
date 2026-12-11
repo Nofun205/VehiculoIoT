@@ -162,7 +162,7 @@ class MonitorFragment : Fragment() {
             }
         }
 
-        // Sensor Ultrasónico HC-SR04 (TRIG D6 / ECHO D7, umbral <= 20 cm en reversa)
+        // Sensor Grove Ultrasonic Ranger v2.0 (umbral <= 20 cm en reversa)
         val isObstacleNear = state.hasLiveSensorReading &&
             state.distanciaCm <= BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM
         if (isPlainArduino && !state.hasLiveSensorReading) {
@@ -170,15 +170,15 @@ class MonitorFragment : Fragment() {
             binding.tvDistanceCm.setTextColor(colorWarn)
             binding.progressDistance.progress = 0
             binding.progressDistance.setIndicatorColor(colorWarn)
-        } else if (isPlainArduino && state.distanciaCm >= BluetoothSppRepository.MAX_SENSOR_DISTANCE_CM) {
-            binding.tvDistanceCm.text = "Sin eco (> 400 cm)"
+        } else if (isPlainArduino && state.distanciaCm >= BluetoothSppRepository.MAX_GROVE_DISTANCE_CM) {
+            binding.tvDistanceCm.text = "Sin eco (> 350 cm)"
             binding.tvDistanceCm.setTextColor(colorOk)
             binding.progressDistance.progress = 100
             binding.progressDistance.setIndicatorColor(colorOk)
         } else {
             val sensorColor = when {
                 isObstacleNear -> colorDanger
-                state.distanciaCm <= BluetoothSppRepository.BUZZER_ALERT_DISTANCE_CM -> colorWarn
+                state.distanciaCm <= 60 -> colorWarn
                 else -> colorOk
             }
             binding.tvDistanceCm.text = "${state.distanciaCm} cm"

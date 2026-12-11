@@ -63,10 +63,10 @@
     <!-- MonitorFragment -->
     <string name="card_bt_title">Enlace Bluetooth HC-05 (F / B / S) / Wi-Fi TCP</string>
     <string name="heartbeat_label">Enlace activo</string>
-    <string name="card_sensor_title">Sensor Ultrasónico HC-SR04 (TRIG D6 / ECHO D7)</string>
-    <string name="sensor_threshold_hint">Reversa (B): alerta sonora ≤ 30 cm y frenado automático ≤ 20 cm en Arduino</string>
+    <string name="card_sensor_title">Sensor Grove Ultrasonic Ranger v2.0 (Pin D6)</string>
+    <string name="sensor_threshold_hint">Reversa (B): alerta sonora ≤ 100 cm y frenado automático ≤ 20 cm en Arduino</string>
     <string name="card_simulator_title">Simulador Nodo Vehículo (2do Android)</string>
-    <string name="simulator_distance_label">Distancia simulada HC-SR04: %1$d cm</string>
+    <string name="simulator_distance_label">Distancia simulada Grove v2.0: %1$d cm</string>
     <string name="simulator_watchdog_info">Watchdog Fail-Safe activo: corte automático si pasan &gt; 1000 ms sin Heartbeat.</string>
     <string name="card_telemetry_title">Telemetría en Vivo</string>
     <string name="card_alerts_title">Alertas de Seguridad OT / Proximidad</string>

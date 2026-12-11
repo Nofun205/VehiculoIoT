@@ -85,7 +85,7 @@ data class VehicleLiveState(
  * Repositorio Bluetooth Clásico SPP (UUID estándar 00001101-0000-1000-8000-00805F9B34FB).
  * - Modo Consola Operador (Cliente BT SPP -> Arduino HC-05): envía comandos ASCII planos
  *   'F' (Avanzar), 'B' (Retroceder) y 'S' (Detener) compatibles con el sketch de 2 motores
- *   28BYJ-48 (10 RPM) + Sensor HC-SR04 (TRIG D6 / ECHO D7, corte reversa <= 20 cm) + Buzzer + LCD.
+ *   28BYJ-48 (10 RPM) + Sensor Grove Ultrasonic v2.0 (corte reversa <= 20 cm) + Buzzer + LCD.
  * - Modo Wi-Fi TCP / Nodo Vehículo (2do Android): usa tramas cifradas AES-128 [SEQ|CMD|VAL|CRC],
  *   Heartbeat cada 400 ms, Interbloqueo OT (<= 20 cm) y Watchdog Fail-Safe (>1000 ms).
  */
@@ -541,10 +541,10 @@ class BluetoothSppRepository(context: Context) {
                     var isCriticalEvent = false
                     _state.update { current ->
                         val updatedDist = when {
-                            isNoEcho -> MAX_SENSOR_DISTANCE_CM
+                            isNoEcho -> MAX_GROVE_DISTANCE_CM
                             parsedDist == null -> current.distanciaCm
-                            parsedDist >= 999 -> MAX_SENSOR_DISTANCE_CM
-                            else -> parsedDist.coerceIn(0, MAX_SENSOR_DISTANCE_CM)
+                            parsedDist >= 999 -> MAX_GROVE_DISTANCE_CM
+                            else -> parsedDist.coerceIn(0, MAX_GROVE_DISTANCE_CM)
                         }
                         val isNearObstacle = isObstacleMsg ||
                             (hasDistValue && updatedDist <= OT_INTERLOCK_DISTANCE_CM)
@@ -553,8 +553,8 @@ class BluetoothSppRepository(context: Context) {
 
                         val updatedAlert = when {
                             isNearObstacle -> "OBSTÁCULO DETECTADO: $updatedDist cm (≤ $OT_INTERLOCK_DISTANCE_CM cm)"
-                            hasDistValue && updatedDist <= BUZZER_ALERT_DISTANCE_CM ->
-                                "PRECAUCIÓN: Objeto a $updatedDist cm (alerta ≤ $BUZZER_ALERT_DISTANCE_CM cm)"
+                            hasDistValue && updatedDist <= 60 -> "PRECAUCIÓN: Objeto a $updatedDist cm (zona alerta rápida)"
+                            hasDistValue && updatedDist <= 100 -> "PROXIMIDAD: Objeto a $updatedDist cm (zona alerta lenta)"
                             hasDistValue -> Telemetria.ALERTA_OK
                             else -> current.alertaOt
                         }
@@ -1357,8 +1357,7 @@ class BluetoothSppRepository(context: Context) {
         const val WATCHDOG_TIMEOUT_MS = 1000L
         const val CONSOLE_RX_TIMEOUT_MS = 2500L
         const val OT_INTERLOCK_DISTANCE_CM = 20
-        const val BUZZER_ALERT_DISTANCE_CM = 30
-        const val MAX_SENSOR_DISTANCE_CM = 400
+        const val MAX_GROVE_DISTANCE_CM = 350
         const val STEPPER_RPM = 10
         const val STEPPER_ACTIVE_PWM = 170
         const val CMD_CHAR_FORWARD = 'F'
