@@ -1,6 +1,7 @@
 package cl.inacap.vehiculoiot.ui.admin
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -12,8 +13,10 @@ import cl.inacap.vehiculoiot.model.Usuario
 
 class UsuarioAdapter(
     private val currentAdminUid: String,
+    private val isUserLocked: (String) -> Boolean,
     private val onToggleValidado: (Usuario, Boolean) -> Unit,
-    private val onEditClick: (Usuario) -> Unit
+    private val onEditClick: (Usuario) -> Unit,
+    private val onUnlockClick: (Usuario) -> Unit,
 ) : ListAdapter<Usuario, UsuarioAdapter.UsuarioViewHolder>(DiffCallback) {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): UsuarioViewHolder {
@@ -73,6 +76,12 @@ class UsuarioAdapter(
 
             binding.btnEditUser.setOnClickListener {
                 onEditClick(usuario)
+            }
+
+            val locked = !isSelf && isUserLocked(usuario.email)
+            binding.layoutLockoutRow.visibility = if (locked) View.VISIBLE else View.GONE
+            binding.btnUnlockUser.setOnClickListener {
+                onUnlockClick(usuario)
             }
         }
     }

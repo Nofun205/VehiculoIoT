@@ -18,9 +18,9 @@
     <string name="error_email_invalido">Ingresa un correo electrónico válido.</string>
     <string name="error_password_corta">La contraseña debe tener al menos 6 caracteres.</string>
     <string name="error_credenciales">Correo o contraseña incorrectos.</string>
-    <string name="error_credenciales_intentos">Correo o contraseña incorrectos. Te quedan %1$d de %2$d intentos antes del bloqueo temporal.</string>
-    <string name="error_credenciales_ultimo_intento">Correo o contraseña incorrectos. Te queda 1 intento antes de bloquear la cuenta.</string>
-    <string name="error_cuenta_bloqueada_intentos">Cuenta bloqueada tras superar el máximo de %1$d intentos fallidos. Intenta nuevamente en %2$s o usa la recuperación de contraseña.</string>
+    <string name="error_credenciales_intentos">Correo o contraseña incorrectos. Te quedan %1$d de %2$d intentos antes de bloquear completamente la cuenta.</string>
+    <string name="error_credenciales_ultimo_intento">Correo o contraseña incorrectos. Te queda 1 intento antes de bloquear completamente la cuenta.</string>
+    <string name="error_cuenta_bloqueada_intentos">Cuenta bloqueada completamente tras superar %1$d intentos fallidos. Un administrador debe desbloquear tu acceso desde el Panel de Administración.</string>
     <string name="error_sin_red">Sin conexión a Internet. Verifica tu red e intenta nuevamente.</string>
     <string name="error_perfil_no_encontrado">Tu cuenta no tiene un perfil registrado en Firestore.</string>
     <string name="error_cuenta_no_validada">Acceso bloqueado: tu cuenta aún no ha sido validada por un administrador.</string>
@@ -46,6 +46,8 @@
     <string name="admin_btn_guardar">Guardar</string>
     <string name="admin_btn_crear">Crear cuenta</string>
     <string name="admin_btn_cancelar">Cancelar</string>
+    <string name="admin_user_locked_badge">Cuenta bloqueada (3 intentos fallidos)</string>
+    <string name="admin_btn_unlock">Desbloquear</string>
     <string name="admin_self_protected">Tu sesión actual (protegida)</string>
     <string name="admin_error_nombre">Ingresa el nombre del usuario.</string>
     <string name="admin_stats_summary">Usuarios: %1$d • Validados: %2$d • Pendientes/Revocados: %3$d</string>

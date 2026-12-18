@@ -17,7 +17,6 @@ import androidx.lifecycle.lifecycleScope
 import cl.inacap.vehiculoiot.databinding.ActivityLoginBinding
 import cl.inacap.vehiculoiot.model.Usuario
 import cl.inacap.vehiculoiot.security.LoginAttemptPolicy
-import cl.inacap.vehiculoiot.security.LoginLockoutState
 import cl.inacap.vehiculoiot.security.SecureSessionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
@@ -31,12 +30,8 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import kotlin.time.Duration.Companion.seconds
 
 class LoginActivity : AppCompatActivity() {
 
@@ -45,8 +40,8 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var firestore: FirebaseFirestore
     private lateinit var sessionManager: SecureSessionManager
 
-    private var lockoutCountdownJob: Job? = null
     private var isShowingLockoutError: Boolean = false
+    private var isLoadingState: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,16 +75,7 @@ class LoginActivity : AppCompatActivity() {
 
         binding.etEmail.doAfterTextChanged { editable ->
             val typedEmail = editable?.toString()?.trim().orEmpty()
-            if (typedEmail.isNotEmpty() && Patterns.EMAIL_ADDRESS.matcher(typedEmail).matches()) {
-                val lockout = sessionManager.getLoginLockoutState(typedEmail)
-                if (lockout.isLocked) {
-                    iniciarContadorBloqueo(typedEmail, lockout)
-                } else {
-                    detenerContadorBloqueo(clearLockoutBanner = true)
-                }
-            } else {
-                detenerContadorBloqueo(clearLockoutBanner = true)
-            }
+            actualizarEstadoBloqueoEnUi(typedEmail)
         }
 
         binding.etPassword.setOnEditorActionListener { _, actionId, _ ->
@@ -99,6 +85,20 @@ class LoginActivity : AppCompatActivity() {
             } else {
                 false
             }
+        }
+    }
+
+    private fun actualizarEstadoBloqueoEnUi(email: String) {
+        val isLocked = email.isNotEmpty() &&
+            Patterns.EMAIL_ADDRESS.matcher(email).matches() &&
+            sessionManager.getLoginLockoutState(email).isLocked
+
+        if (isLocked) {
+            mostrarBloqueoCompleto()
+        } else if (isShowingLockoutError) {
+            isShowingLockoutError = false
+            clearError()
+            binding.btnIniciarSesion.isEnabled = !isLoadingState
         }
     }
 
@@ -118,6 +118,11 @@ class LoginActivity : AppCompatActivity() {
                     if (usuario != null) {
                         showError(getString(R.string.error_cuenta_no_validada))
                     }
+                    return@launch
+                }
+                if (sessionManager.getLoginLockoutState(usuario.email).isLocked) {
+                    cerrarSesionLocal()
+                    mostrarBloqueoCompleto()
                     return@launch
                 }
                 sessionManager.resetFailedLoginAttempts(usuario.email)
@@ -155,10 +160,9 @@ class LoginActivity : AppCompatActivity() {
         }
         if (!esValido) return
 
-        // Control ISO/IEC 27400: verificar si la cuenta ya está bloqueada tras 3 intentos fallidos
-        val lockoutBefore = sessionManager.getLoginLockoutState(email)
-        if (lockoutBefore.isLocked) {
-            iniciarContadorBloqueo(email, lockoutBefore)
+        // Control ISO/IEC 27400: bloquear completamente la cuenta tras 3 intentos fallidos
+        if (sessionManager.getLoginLockoutState(email).isLocked) {
+            mostrarBloqueoCompleto()
             return
         }
 
@@ -198,7 +202,7 @@ class LoginActivity : AppCompatActivity() {
                 }
 
                 // Login válido: limpiar contador de intentos fallidos y guardar sesión segura
-                detenerContadorBloqueo()
+                isShowingLockoutError = false
                 sessionManager.resetFailedLoginAttempts(email)
                 sessionManager.saveSession(usuario)
                 redirigirSegunRol(usuario.rol)
@@ -210,8 +214,8 @@ class LoginActivity : AppCompatActivity() {
                     -> manejarIntentoFallido(email)
 
                     is FirebaseTooManyRequestsException -> {
-                        val lockedState = sessionManager.enforceAccountLockout(email)
-                        iniciarContadorBloqueo(email, lockedState)
+                        sessionManager.enforceAccountLockout(email)
+                        mostrarBloqueoCompleto()
                     }
 
                     is FirebaseNetworkException -> showError(getString(R.string.error_sin_red))
@@ -228,7 +232,7 @@ class LoginActivity : AppCompatActivity() {
     private fun manejarIntentoFallido(email: String) {
         val state = sessionManager.recordFailedLoginAttempt(email)
         if (state.isLocked) {
-            iniciarContadorBloqueo(email, state)
+            mostrarBloqueoCompleto()
         } else {
             val mensaje = if (state.remainingAttempts == 1) {
                 getString(R.string.error_credenciales_ultimo_intento)
@@ -243,43 +247,15 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    private fun iniciarContadorBloqueo(email: String, initialState: LoginLockoutState) {
-        detenerContadorBloqueo()
+    private fun mostrarBloqueoCompleto() {
         isShowingLockoutError = true
-        mostrarMensajeBloqueo(initialState.remainingLockMs)
-
-        lockoutCountdownJob = lifecycleScope.launch {
-            while (isActive) {
-                delay(1.seconds)
-                val current = sessionManager.getLoginLockoutState(email)
-                if (!current.isLocked) {
-                    isShowingLockoutError = false
-                    clearError()
-                    break
-                }
-                mostrarMensajeBloqueo(current.remainingLockMs)
-            }
-        }
-    }
-
-    private fun mostrarMensajeBloqueo(remainingLockMs: Long) {
-        val tiempoRestante = LoginAttemptPolicy.formatRemainingTime(remainingLockMs)
+        binding.btnIniciarSesion.isEnabled = false
         showError(
             getString(
                 R.string.error_cuenta_bloqueada_intentos,
                 LoginAttemptPolicy.MAX_FAILED_ATTEMPTS,
-                tiempoRestante,
             ),
         )
-    }
-
-    private fun detenerContadorBloqueo(clearLockoutBanner: Boolean = false) {
-        lockoutCountdownJob?.cancel()
-        lockoutCountdownJob = null
-        if (clearLockoutBanner && isShowingLockoutError) {
-            isShowingLockoutError = false
-            clearError()
-        }
     }
 
     private fun mostrarDialogoRecuperarPassword() {
@@ -381,8 +357,9 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun setLoading(loading: Boolean) {
+        isLoadingState = loading
         binding.progressLogin.visibility = if (loading) View.VISIBLE else View.GONE
-        binding.btnIniciarSesion.isEnabled = !loading
+        binding.btnIniciarSesion.isEnabled = !loading && !isShowingLockoutError
         binding.btnRecuperarPassword.isEnabled = !loading
         binding.etEmail.isEnabled = !loading
         binding.etPassword.isEnabled = !loading
@@ -406,13 +383,10 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun clearMessages() {
-        clearError()
+        if (!isShowingLockoutError) {
+            clearError()
+        }
         binding.tvInfo.text = ""
         binding.tvInfo.visibility = View.GONE
-    }
-
-    override fun onDestroy() {
-        detenerContadorBloqueo()
-        super.onDestroy()
     }
 }

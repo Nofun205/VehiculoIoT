@@ -10,44 +10,48 @@ class LoginAttemptPolicyTest {
 
     @Test
     fun firstTwoFailedAttemptsDecrementRemainingWithoutLockout() {
-        val now = 1_000_000L
-
-        val first = LoginAttemptPolicy.recordFailure(0, 0L, now)
+        val first = LoginAttemptPolicy.recordFailure(storedFailedAttempts = 0, storedLocked = false)
         assertFalse(first.isLocked)
         assertEquals(1, first.failedAttempts)
         assertEquals(2, first.remainingAttempts)
 
-        val second = LoginAttemptPolicy.recordFailure(first.failedAttempts, first.lockedUntilMs, now + 1000L)
+        val second = LoginAttemptPolicy.recordFailure(
+            storedFailedAttempts = first.failedAttempts,
+            storedLocked = first.isLocked,
+        )
         assertFalse(second.isLocked)
         assertEquals(2, second.failedAttempts)
         assertEquals(1, second.remainingAttempts)
     }
 
     @Test
-    fun thirdFailedAttemptLocksAccountForLockoutDuration() {
-        val now = 2_000_000L
-
-        val third = LoginAttemptPolicy.recordFailure(2, 0L, now)
+    fun thirdFailedAttemptPermanentlyLocksAccount() {
+        val third = LoginAttemptPolicy.recordFailure(storedFailedAttempts = 2, storedLocked = false)
         assertTrue(third.isLocked)
         assertEquals(LoginAttemptPolicy.MAX_FAILED_ATTEMPTS, third.failedAttempts)
         assertEquals(0, third.remainingAttempts)
-        assertEquals(now + LoginAttemptPolicy.LOCKOUT_DURATION_MS, third.lockedUntilMs)
-        assertEquals(LoginAttemptPolicy.LOCKOUT_DURATION_MS, third.remainingLockMs)
     }
 
     @Test
-    fun evaluateRemainsLockedBeforeExpirationAndUnlocksAfterExpiration() {
-        val lockedAt = 5_000_000L
-        val lockedUntil = lockedAt + LoginAttemptPolicy.LOCKOUT_DURATION_MS
+    fun lockedAccountRemainsPermanentlyLockedUntilExplicitReset() {
+        val evaluated = LoginAttemptPolicy.evaluate(storedFailedAttempts = 3, storedLocked = true)
+        assertTrue(evaluated.isLocked)
+        assertEquals(0, evaluated.remainingAttempts)
 
-        val whileLocked = LoginAttemptPolicy.evaluate(3, lockedUntil, lockedAt + 60_000L)
-        assertTrue(whileLocked.isLocked)
-        assertEquals(LoginAttemptPolicy.LOCKOUT_DURATION_MS - 60_000L, whileLocked.remainingLockMs)
+        val evaluatedFromAttemptsOnly = LoginAttemptPolicy.evaluate(
+            storedFailedAttempts = 3,
+            storedLocked = false,
+        )
+        assertTrue(evaluatedFromAttemptsOnly.isLocked)
+        assertEquals(0, evaluatedFromAttemptsOnly.remainingAttempts)
 
-        val afterExpiration = LoginAttemptPolicy.evaluate(3, lockedUntil, lockedUntil + 1L)
-        assertFalse(afterExpiration.isLocked)
-        assertEquals(0, afterExpiration.failedAttempts)
-        assertEquals(LoginAttemptPolicy.MAX_FAILED_ATTEMPTS, afterExpiration.remainingAttempts)
+        val extraFailure = LoginAttemptPolicy.recordFailure(
+            storedFailedAttempts = 3,
+            storedLocked = true,
+        )
+        assertTrue(extraFailure.isLocked)
+        assertEquals(LoginAttemptPolicy.MAX_FAILED_ATTEMPTS, extraFailure.failedAttempts)
+        assertEquals(0, extraFailure.remainingAttempts)
     }
 
     @Test
@@ -58,12 +62,5 @@ class LoginAttemptPolicyTest {
 
         assertEquals(hash1, hash2)
         assertNotEquals(hash1, hashOther)
-    }
-
-    @Test
-    fun formatRemainingTimeFormatsMinutesAndSeconds() {
-        assertEquals("15 min", LoginAttemptPolicy.formatRemainingTime(15 * 60 * 1000L))
-        assertEquals("2 min 30 s", LoginAttemptPolicy.formatRemainingTime(150_000L))
-        assertEquals("45 s", LoginAttemptPolicy.formatRemainingTime(45_000L))
     }
 }

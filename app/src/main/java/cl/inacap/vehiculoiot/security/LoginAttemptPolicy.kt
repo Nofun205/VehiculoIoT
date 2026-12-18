@@ -5,21 +5,19 @@ import java.util.Locale
 
 data class LoginLockoutState(
     val failedAttempts: Int = 0,
-    val lockedUntilMs: Long = 0L,
     val isLocked: Boolean = false,
-    val remainingLockMs: Long = 0L,
     val remainingAttempts: Int = LoginAttemptPolicy.MAX_FAILED_ATTEMPTS,
 )
 
 /**
  * Política de protección contra fuerza bruta (ISO/IEC 27400):
- * permite un máximo de [MAX_FAILED_ATTEMPTS] intentos fallidos consecutivos por correo
- * antes de bloquear el acceso durante [LOCKOUT_DURATION_MS].
+ * permite un máximo de [MAX_FAILED_ATTEMPTS] intentos fallidos consecutivos por correo.
+ * Al alcanzar el 3.er intento fallido, la cuenta queda bloqueada completamente
+ * hasta que un administrador la desbloquee desde el Panel de Administración.
  */
 object LoginAttemptPolicy {
 
     const val MAX_FAILED_ATTEMPTS = 3
-    const val LOCKOUT_DURATION_MS = 15L * 60L * 1000L // 15 minutos
 
     fun normalizeEmail(email: String): String = email.trim().lowercase(Locale.ROOT)
 
@@ -38,72 +36,44 @@ object LoginAttemptPolicy {
 
     fun evaluate(
         storedFailedAttempts: Int,
-        storedLockedUntilMs: Long,
-        nowMs: Long,
+        storedLocked: Boolean,
     ): LoginLockoutState {
-        if (storedLockedUntilMs > nowMs) {
+        if (storedLocked || storedFailedAttempts >= MAX_FAILED_ATTEMPTS) {
             return LoginLockoutState(
                 failedAttempts = MAX_FAILED_ATTEMPTS,
-                lockedUntilMs = storedLockedUntilMs,
                 isLocked = true,
-                remainingLockMs = storedLockedUntilMs - nowMs,
                 remainingAttempts = 0,
             )
         }
 
-        // Si el bloqueo ya expiró, el contador vuelve a 0 automáticamente.
-        val effectiveAttempts = if (storedLockedUntilMs > 0L) {
-            0
-        } else {
-            storedFailedAttempts.coerceIn(0, MAX_FAILED_ATTEMPTS)
-        }
-
+        val effectiveAttempts = storedFailedAttempts.coerceIn(0, MAX_FAILED_ATTEMPTS - 1)
         return LoginLockoutState(
             failedAttempts = effectiveAttempts,
-            lockedUntilMs = 0L,
             isLocked = false,
-            remainingLockMs = 0L,
-            remainingAttempts = (MAX_FAILED_ATTEMPTS - effectiveAttempts).coerceAtLeast(0),
+            remainingAttempts = MAX_FAILED_ATTEMPTS - effectiveAttempts,
         )
     }
 
     fun recordFailure(
         storedFailedAttempts: Int,
-        storedLockedUntilMs: Long,
-        nowMs: Long,
+        storedLocked: Boolean,
     ): LoginLockoutState {
-        val current = evaluate(storedFailedAttempts, storedLockedUntilMs, nowMs)
+        val current = evaluate(storedFailedAttempts, storedLocked)
         if (current.isLocked) return current
 
         val newAttempts = current.failedAttempts + 1
         return if (newAttempts >= MAX_FAILED_ATTEMPTS) {
-            val lockedUntil = nowMs + LOCKOUT_DURATION_MS
             LoginLockoutState(
                 failedAttempts = MAX_FAILED_ATTEMPTS,
-                lockedUntilMs = lockedUntil,
                 isLocked = true,
-                remainingLockMs = LOCKOUT_DURATION_MS,
                 remainingAttempts = 0,
             )
         } else {
             LoginLockoutState(
                 failedAttempts = newAttempts,
-                lockedUntilMs = 0L,
                 isLocked = false,
-                remainingLockMs = 0L,
                 remainingAttempts = MAX_FAILED_ATTEMPTS - newAttempts,
             )
-        }
-    }
-
-    fun formatRemainingTime(remainingMs: Long): String {
-        val totalSeconds = ((remainingMs.coerceAtLeast(0L) + 999L) / 1000L).coerceAtLeast(1L)
-        val minutes = totalSeconds / 60L
-        val seconds = totalSeconds % 60L
-        return when {
-            minutes > 0L && seconds > 0L -> "$minutes min $seconds s"
-            minutes > 0L -> "$minutes min"
-            else -> "$seconds s"
         }
     }
 }

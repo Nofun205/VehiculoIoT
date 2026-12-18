@@ -90,18 +90,31 @@ class AdminActivity : AppCompatActivity() {
         val currentAdminUid = auth.currentUser?.uid ?: sessionManager.getUid().orEmpty()
         usuarioAdapter = UsuarioAdapter(
             currentAdminUid = currentAdminUid,
+            isUserLocked = { email -> sessionManager.getLoginLockoutState(email).isLocked },
             onToggleValidado = { usuario, nuevoEstado ->
                 actualizarValidado(usuario, nuevoEstado)
             },
             onEditClick = { usuario ->
                 mostrarDialogoUsuario(usuarioExistente = usuario)
-            }
+            },
+            onUnlockClick = { usuario ->
+                desbloquearCuenta(usuario)
+            },
         )
 
         binding.rvUsuarios.apply {
             layoutManager = LinearLayoutManager(this@AdminActivity)
             adapter = usuarioAdapter
         }
+    }
+
+    private fun desbloquearCuenta(usuario: Usuario) {
+        sessionManager.resetFailedLoginAttempts(usuario.email)
+        val index = usuarioAdapter.currentList.indexOfFirst { it.uid == usuario.uid }
+        if (index >= 0) {
+            usuarioAdapter.notifyItemChanged(index)
+        }
+        showSnackbar("Cuenta desbloqueada para ${usuario.email}")
     }
 
     private fun setupFab() {
