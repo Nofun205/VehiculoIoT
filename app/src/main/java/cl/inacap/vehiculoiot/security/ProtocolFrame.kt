@@ -1,6 +1,7 @@
 package cl.inacap.vehiculoiot.security
 
 import java.security.SecureRandom
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -9,16 +10,17 @@ import kotlin.io.encoding.Base64
 /**
  * Trama estructurada de comunicaciones IoT: [SEQ|CMD|VAL|CRC]
  * - SEQ: número de secuencia incremental (anti-replay)
- * - CMD: comando corto (HB, FWD, BWD, LFT, RGT, STP, EMG, MOD, ENB, RST, TEL)
+ * - CMD: comando corto (AUTH, HB, FWD, BWD, LFT, RGT, STP, EMG, MOD, ENB, RST, PWR, TEL)
  * - VAL: valor o payload sin caracteres reservados '|', '[', ']'
  * - CRC: CRC-16/CCITT (4 dígitos hexadecimales) para verificación de integridad
  */
 data class ProtocolFrame(
     val seq: Long,
     val cmd: String,
-    val value: String
+    val value: String,
 ) {
     companion object {
+        const val CMD_AUTH = "AUTH"
         const val CMD_HEARTBEAT = "HB"
         const val CMD_FORWARD = "FWD"
         const val CMD_BACKWARD = "BWD"
@@ -29,8 +31,70 @@ data class ProtocolFrame(
         const val CMD_MODE = "MOD"
         const val CMD_ENABLE = "ENB"
         const val CMD_RESET_FAILSAFE = "RST"
+        const val CMD_POWER_MODE = "PWR"
         const val CMD_TELEMETRY = "TEL"
     }
+}
+
+/**
+ * Handshake Challenge-Response de autenticación mutua en 3 pasos sobre AES-128-CBC + CRC-16:
+ * 1) Consola -> Vehículo: AUTH  C:<nonceConsola>
+ * 2) Vehículo -> Consola: AUTH  V:<nonceConsola>:<nonceVehiculo>
+ * 3) Consola -> Vehículo: AUTH  OK:<nonceVehiculo>
+ * (Opcional confirmación de estado: Vehículo -> Consola: AUTH READY)
+ */
+object MutualAuthHandshake {
+
+    private val secureRandom = SecureRandom()
+    private val hexNonceRegex = Regex("^[0-9A-F]{8}$")
+
+    fun generateNonceHex(): String {
+        val value = secureRandom.nextInt()
+        return String.format(Locale.ROOT, "%08X", value)
+    }
+
+    fun isValidNonce(nonce: String): Boolean = hexNonceRegex.matches(nonce.trim().uppercase(Locale.ROOT))
+
+    fun buildClientHello(clientNonce: String): String =
+        "C:${clientNonce.trim().uppercase(Locale.ROOT)}"
+
+    fun parseClientHello(value: String): String? {
+        val trimmed = value.trim().uppercase(Locale.ROOT)
+        if (!trimmed.startsWith("C:")) return null
+        val nonce = trimmed.removePrefix("C:")
+        return if (isValidNonce(nonce)) nonce else null
+    }
+
+    fun buildVehicleChallenge(clientNonce: String, vehicleNonce: String): String =
+        "V:${clientNonce.trim().uppercase(Locale.ROOT)}:${vehicleNonce.trim().uppercase(Locale.ROOT)}"
+
+    fun parseVehicleChallenge(value: String): Pair<String, String>? {
+        val trimmed = value.trim().uppercase(Locale.ROOT)
+        if (!trimmed.startsWith("V:")) return null
+        val parts = trimmed.removePrefix("V:").split(":")
+        if (parts.size != 2) return null
+        val clientNonce = parts[0]
+        val vehicleNonce = parts[1]
+        return if (isValidNonce(clientNonce) && isValidNonce(vehicleNonce)) {
+            clientNonce to vehicleNonce
+        } else {
+            null
+        }
+    }
+
+    fun buildClientVerify(vehicleNonce: String): String =
+        "OK:${vehicleNonce.trim().uppercase(Locale.ROOT)}"
+
+    fun parseClientVerify(value: String): String? {
+        val trimmed = value.trim().uppercase(Locale.ROOT)
+        if (!trimmed.startsWith("OK:")) return null
+        val nonce = trimmed.removePrefix("OK:")
+        return if (isValidNonce(nonce)) nonce else null
+    }
+
+    fun isServerReady(value: String): Boolean = value.trim().equals("READY", ignoreCase = true)
+
+    fun buildServerReady(): String = "READY"
 }
 
 sealed interface FrameDecodeResult {
@@ -64,7 +128,7 @@ object FrameCodec {
         val seq = parts[0].toLongOrNull() ?: return FrameDecodeResult.InvalidFormat(trimmed)
         val cmd = parts[1].trim()
         val value = parts[2]
-        val receivedCrc = parts[3].trim().uppercase()
+        val receivedCrc = parts[3].trim().uppercase(Locale.ROOT)
 
         val body = "${parts[0]}|${parts[1]}|${parts[2]}"
         val expectedCrc = computeCrc16Hex(body)
@@ -96,7 +160,7 @@ object FrameCodec {
                 }
             }
         }
-        return String.format("%04X", crc)
+        return String.format(Locale.ROOT, "%04X", crc)
     }
 }
 

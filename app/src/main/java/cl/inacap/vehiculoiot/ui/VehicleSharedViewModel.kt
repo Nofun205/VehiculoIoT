@@ -8,6 +8,8 @@ import cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository
 import cl.inacap.vehiculoiot.bluetooth.OperatingMode
 import cl.inacap.vehiculoiot.bluetooth.VehicleLiveState
 import cl.inacap.vehiculoiot.model.Telemetria
+import cl.inacap.vehiculoiot.power.AndroidPowerMetrics
+import cl.inacap.vehiculoiot.power.PowerOptimizationManager
 import cl.inacap.vehiculoiot.security.SecureSessionManager
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -17,22 +19,29 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
+import com.google.firebase.firestore.firestoreSettings
+import com.google.firebase.firestore.persistentCacheSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * ViewModel compartido entre MainActivity, MonitorFragment y ActuatorFragment.
- * Mantiene vivo el socket Bluetooth SPP al cambiar entre pestañas y gestiona
- * el guardado y lectura en tiempo real de telemetría en Cloud Firestore.
+ * Mantiene vivo el socket Bluetooth SPP / Wi-Fi TCP al cambiar entre pestañas,
+ * aplica optimización activa de energía en Android/MCU y gestiona la telemetría en Firestore.
  */
 class VehicleSharedViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = BluetoothSppRepository(application)
     private val sessionManager = SecureSessionManager(application)
+    private val powerManager = PowerOptimizationManager(application)
     private val firestore = Firebase.firestore
 
     val liveState: StateFlow<VehicleLiveState> = repository.state
+
+    private var manualEcoRequested: Boolean = false
+    private val _powerMetrics = MutableStateFlow(powerManager.sampleMetrics(manualEcoRequested = false))
+    val powerMetrics: StateFlow<AndroidPowerMetrics> = _powerMetrics.asStateFlow()
 
     private val _telemetryHistory = MutableStateFlow<List<Telemetria>>(emptyList())
     val telemetryHistory: StateFlow<List<Telemetria>> = _telemetryHistory.asStateFlow()
@@ -57,10 +66,47 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
     )
 
     init {
+        configureFirestoreOfflineCache()
+        applyCurrentPowerProfile(_powerMetrics.value)
         repository.onTelemetryUpdate = { state, isCritical ->
             persistTelemetryIfNeeded(state, isCritical)
         }
         startFirestoreHistoryListener()
+    }
+
+    private fun configureFirestoreOfflineCache() {
+        runCatching {
+            firestore.firestoreSettings = firestoreSettings {
+                setLocalCacheSettings(persistentCacheSettings {})
+            }
+        }
+    }
+
+    fun refreshPowerMetrics() {
+        val sampled = powerManager.sampleMetrics(manualEcoRequested = manualEcoRequested)
+        _powerMetrics.value = sampled
+        applyCurrentPowerProfile(sampled)
+    }
+
+    fun setManualEcoMode(enabled: Boolean) {
+        if (manualEcoRequested == enabled) return
+        manualEcoRequested = enabled
+        val sampled = powerManager.sampleMetrics(manualEcoRequested = enabled)
+        _powerMetrics.value = sampled
+        applyCurrentPowerProfile(sampled)
+        _uiMessage.value = if (sampled.ecoModeActive) {
+            "Modo Eco activo: HB ${sampled.heartbeatIntervalMs} ms, Firestore cada ${sampled.firestoreThrottleMs / 1000}s y ahorro MCU."
+        } else {
+            "Modo Normal activo: HB ${sampled.heartbeatIntervalMs} ms y telemetría estándar."
+        }
+    }
+
+    private fun applyCurrentPowerProfile(metrics: AndroidPowerMetrics) {
+        repository.updatePowerProfile(
+            ecoModeActive = metrics.ecoModeActive,
+            heartbeatIntervalMs = metrics.heartbeatIntervalMs,
+            maxReconnectAttempts = metrics.maxReconnectAttempts,
+        )
     }
 
     fun getOperatorDisplayName(): String {
@@ -132,7 +178,7 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
 
     fun triggerEmergencyStop() {
         repository.triggerEmergencyStop()
-        _uiMessage.value = "PARADA DE EMERGENCIA enviada ('S' • Motores detenidos)"
+        _uiMessage.value = "PARADA DE EMERGENCIA enviada (EMG • AES-128-CBC)"
     }
 
     fun resetFailSafeSession() {
@@ -142,10 +188,11 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
 
     fun togglePauseHeartbeatForTest(): Boolean {
         val paused = repository.togglePauseHeartbeatForTest()
+        val hbMs = _powerMetrics.value.heartbeatIntervalMs
         _uiMessage.value = if (paused) {
             "Heartbeat pausado (prueba Fail-Safe >1000 ms)…"
         } else {
-            "Heartbeat reanudado (400 ms)."
+            "Heartbeat reanudado ($hbMs ms)."
         }
         return paused
     }
@@ -184,8 +231,9 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
             snapshot.failSafeActivado != previous.failSafeActivado ||
             snapshot.alertaOt != previous.alertaOt
 
-        // Si solo cambió la distancia (ej. al arrastrar el slider), limita el guardado a cada 1.5 s
-        if (!hasSignificantChange && (now - lastFirestoreWriteMs) < DISTANCE_THROTTLE_MS) {
+        // En Modo Eco aumenta el intervalo de guardado en Firestore (5 s vs 1.5 s) para ahorrar radio/batería
+        val throttleMs = _powerMetrics.value.firestoreThrottleMs
+        if (!hasSignificantChange && (now - lastFirestoreWriteMs) < throttleMs) {
             return
         }
 
@@ -326,6 +374,5 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
 
     companion object {
         private const val TAG = "VehiculoIoT_Firestore"
-        private const val DISTANCE_THROTTLE_MS = 1500L
     }
 }

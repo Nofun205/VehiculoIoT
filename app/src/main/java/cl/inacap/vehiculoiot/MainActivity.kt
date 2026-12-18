@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             val state = viewModel.liveState.value
             if (state.connectionStatus == ConnectionStatus.CONNECTED ||
                 state.connectionStatus == ConnectionStatus.CONNECTING ||
+                state.connectionStatus == ConnectionStatus.RECONNECTING ||
                 state.connectionStatus == ConnectionStatus.LISTENING
             ) {
                 viewModel.disconnect()
@@ -236,6 +237,7 @@ class MainActivity : AppCompatActivity() {
 
         val isActive = state.connectionStatus == ConnectionStatus.CONNECTED ||
             state.connectionStatus == ConnectionStatus.CONNECTING ||
+            state.connectionStatus == ConnectionStatus.RECONNECTING ||
             state.connectionStatus == ConnectionStatus.LISTENING
 
         binding.btnBluetoothPrimary.text = when {

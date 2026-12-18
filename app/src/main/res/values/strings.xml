@@ -72,30 +72,47 @@
     <string name="bt_no_paired_devices">No hay dispositivos Bluetooth vinculados. Empareja el HC-05 o el segundo celular en Ajustes de Bluetooth.</string>
 
     <!-- MonitorFragment -->
-    <string name="card_bt_title">Enlace Bluetooth HC-05 (F / B / S) / Wi-Fi TCP</string>
+    <string name="card_bt_title">Enlace Seguro AES-128-CBC (BT HC-05 / Wi-Fi TCP)</string>
+    <string name="bt_detail_seq">%1$s\nTX #%2$d | RX #%3$d</string>
     <string name="heartbeat_label">Enlace activo</string>
-    <string name="card_sensor_title">Sensor Grove Ultrasonic Ranger v2.0 (Pin D6)</string>
-    <string name="sensor_threshold_hint">Reversa (B): alerta sonora ≤ 100 cm y frenado automático ≤ 20 cm en Arduino</string>
-    <string name="sensor_waiting_hc05">Esperando sensor HC-05…</string>
-    <string name="sensor_no_echo">Sin eco (&gt; 350 cm)</string>
+    <string name="security_badge_verified">AES-128-CBC + CRC-16 • Auth Mutua: VERIFICADA</string>
+    <string name="security_badge_in_progress">AES-128-CBC + CRC-16 • Auth Mutua: EN PROGRESO…</string>
+    <string name="security_badge_failed">AES-128-CBC + CRC-16 • Auth Mutua: RECHAZADA</string>
+    <string name="security_badge_idle">AES-128-CBC + CRC-16 + Anti-Replay • Sin sesión</string>
+    <string name="card_sensor_title">Sensor Ultrasónico HC-SR04 (TRIG D6 / ECHO D7)</string>
+    <string name="sensor_threshold_hint">Reversa (B): alerta buzzer ≤ 30 cm y corte automático Fail-Safe ≤ 20 cm en Arduino</string>
+    <string name="sensor_waiting_hc05">Esperando telemetría cifrada…</string>
+    <string name="sensor_no_echo">Sin eco (&gt; 400 cm)</string>
     <string name="sensor_distance_cm">%1$d cm</string>
     <string name="card_simulator_title">Simulador Nodo Vehículo (2do Android)</string>
-    <string name="simulator_distance_label">Distancia simulada Grove v2.0: %1$d cm</string>
-    <string name="simulator_watchdog_info">Watchdog Fail-Safe activo: corte automático si pasan &gt; 1000 ms sin Heartbeat.</string>
+    <string name="simulator_distance_label">Distancia simulada HC-SR04: %1$d cm</string>
+    <string name="simulator_watchdog_info">Watchdog Fail-Safe activo: corte automático si pasan &gt; 1000 ms sin Heartbeat cifrado.</string>
     <string name="card_telemetry_title">Telemetría en Vivo</string>
     <string name="telemetry_label_pwm">Velocidad PWM</string>
     <string name="telemetry_label_motor">Estado Motores</string>
     <string name="telemetry_label_mode">Modo Conducción</string>
     <string name="telemetry_label_failsafe">Estado Fail-Safe</string>
-    <string name="telemetry_pwm_rpm_active">%1$d RPM (28BYJ-48)</string>
-    <string name="telemetry_pwm_rpm_stopped">0 RPM (Detenido)</string>
     <string name="telemetry_pwm_percent">%1$d (%2$d%%)</string>
-    <string name="telemetry_failsafe_link_lost">ENLACE PERDIDO (Parada)</string>
-    <string name="telemetry_failsafe_ok_reverse">OK (Reversa ≤ 20 cm)</string>
     <string name="telemetry_failsafe_triggered">ACTIVADO (Corte PWM=0)</string>
-    <string name="telemetry_failsafe_ok_watchdog">OK (Watchdog 1000 ms)</string>
+    <string name="telemetry_failsafe_ok_watchdog">OK (Watchdog + Reconexión)</string>
     <string name="telemetry_item_summary">%1$d cm • PWM %2$d • %3$s</string>
     <string name="telemetry_item_detail">Modo: %1$s • %2$s%3$s</string>
+
+    <!-- Consumo Energético y Buffer Offline -->
+    <string name="card_power_title">Consumo Energético y Optimización Activa</string>
+    <string name="power_label_android_battery">Batería Android</string>
+    <string name="power_label_android_current">Consumo Instantáneo</string>
+    <string name="power_android_battery_value">%1$d%% • %2$d mV • %3$.1f °C%4$s</string>
+    <string name="power_android_current_value">%1$d mA • %2$d mW</string>
+    <string name="power_android_current_unavailable">Sensor mA no disp.</string>
+    <string name="switch_eco_mode">Modo Eco Activo (Android + Arduino MCU)</string>
+    <string name="power_label_mcu">Arduino Uno (Vcc / Consumo Estimado)</string>
+    <string name="power_mcu_value">%1$d mV • %2$d mA • %3$d mW • %4$s</string>
+    <string name="power_mcu_waiting">Conecta al Arduino HC-05 para leer Vcc (1.1V bandgap) y estado MCU.</string>
+    <string name="power_label_buffer">Buffer Offline Arduino (SRAM 16 + EEPROM 8)</string>
+    <string name="power_buffer_value">Pendientes en MCU: %1$d • Sincronizados: %2$d</string>
+    <string name="power_buffer_cache_note">Caché persistente de Cloud Firestore activa en Android.</string>
+
     <string name="card_alerts_title">Alertas de Seguridad OT / Proximidad</string>
     <string name="card_history_title">Historial en Tiempo Real (Firestore)</string>
     <string name="history_empty">Aún no hay lecturas guardadas en telemetria_sensores.</string>
@@ -107,23 +124,22 @@
     <!-- ActuatorFragment -->
     <string name="card_master_title">Control Maestro de Motores (2x 28BYJ-48)</string>
     <string name="switch_enable_motors">Habilitar Motores</string>
-    <string name="switch_enable_motors_desc">Al desactivar envía \'S\' y bloquea los comandos direccionales.</string>
+    <string name="switch_enable_motors_desc">Al desactivar envía comando cifrado ENB=0 y bloquea los controles direccionales.</string>
     <string name="card_driving_mode_title">Modo de Conducción</string>
     <string name="mode_asistido">Asistido (Protección reversa ≤ 20 cm)</string>
     <string name="mode_manual">Manual (Sin interbloqueo en app)</string>
-    <string name="card_pwm_title">Velocidad de Motores</string>
-    <string name="actuator_fixed_rpm_value">%1$d RPM (Fija)</string>
+    <string name="card_pwm_title">Velocidad de Motores (PWM / RPM)</string>
     <string name="actuator_pwm_value">%1$d%% (PWM %2$d)</string>
-    <string name="actuator_live_status_arduino_no_sensor">Motor: %1$s • Sensor reversa activo en Arduino (≤ 20 cm)</string>
+    <string name="actuator_live_status_arduino_no_sensor">Motor: %1$s • Enlace AES-128-CBC + Auth Mutua</string>
     <string name="actuator_live_status_default">Distancia: %1$d cm • Motor: %2$s%3$s</string>
-    <string name="arduino_fixed_speed_info">Velocidad fija configurada en Arduino: 10 RPM (Motor 1 D2-D5 + Motor 2 A0-A3)</string>
-    <string name="card_dpad_title">Panel de Movimiento (Arduino HC-05)</string>
+    <string name="arduino_fixed_speed_info">Velocidad escalable vía AES-128-CBC (Motor 1 D2-D5 + Motor 2 A0-A3)</string>
+    <string name="card_dpad_title">Panel de Movimiento Cifrado (AES-128-CBC)</string>
     <string name="switch_hold_to_move">Detener al soltar botón (mantener presionado)</string>
-    <string name="dpad_forward">Avanzar (F)</string>
-    <string name="dpad_backward">Retroceder (B)</string>
+    <string name="dpad_forward">Avanzar</string>
+    <string name="dpad_backward">Retroceder</string>
     <string name="dpad_left">Izq</string>
     <string name="dpad_right">Der</string>
-    <string name="dpad_stop">DETENER (S)</string>
-    <string name="btn_emergency_stop">PARADA DE EMERGENCIA (S)</string>
+    <string name="dpad_stop">DETENER</string>
+    <string name="btn_emergency_stop">PARADA DE EMERGENCIA (EMG)</string>
     <string name="actuator_vehicle_node_notice">Estás en Modo Nodo Vehículo (Servidor BT / Wi-Fi). Cambia a "Consola Operador" arriba para conducir remotamente.</string>
 </resources>

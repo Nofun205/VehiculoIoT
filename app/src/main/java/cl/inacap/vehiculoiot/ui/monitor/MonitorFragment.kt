@@ -15,13 +15,17 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import cl.inacap.vehiculoiot.R
 import cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository
 import cl.inacap.vehiculoiot.bluetooth.ConnectionStatus
-import cl.inacap.vehiculoiot.bluetooth.LinkProtocol
+import cl.inacap.vehiculoiot.bluetooth.MutualAuthStatus
 import cl.inacap.vehiculoiot.bluetooth.OperatingMode
 import cl.inacap.vehiculoiot.bluetooth.VehicleLiveState
 import cl.inacap.vehiculoiot.databinding.FragmentMonitorBinding
 import cl.inacap.vehiculoiot.model.Telemetria
+import cl.inacap.vehiculoiot.power.AndroidPowerMetrics
 import cl.inacap.vehiculoiot.ui.VehicleSharedViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 class MonitorFragment : Fragment() {
 
@@ -30,6 +34,7 @@ class MonitorFragment : Fragment() {
 
     private val viewModel: VehicleSharedViewModel by activityViewModels()
     private val historyAdapter = TelemetriaAdapter()
+    private var isSyncingEcoSwitch = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -55,6 +60,12 @@ class MonitorFragment : Fragment() {
         binding.sliderSimDistance.addOnChangeListener { _, value, fromUser ->
             if (fromUser) {
                 viewModel.setSimulatedSensorDistanceCm(value.toInt())
+            }
+        }
+
+        binding.switchEcoMode.setOnCheckedChangeListener { _, isChecked ->
+            if (!isSyncingEcoSwitch) {
+                viewModel.setManualEcoMode(isChecked)
             }
         }
 
@@ -86,6 +97,18 @@ class MonitorFragment : Fragment() {
                     }
                 }
                 launch {
+                    viewModel.powerMetrics.collect { metrics ->
+                        renderPowerMetrics(metrics)
+                    }
+                }
+                launch {
+                    // Muestrea métricas reales de BatteryManager/PowerManager solo en primer plano
+                    while (isActive) {
+                        viewModel.refreshPowerMetrics()
+                        delay(3.seconds)
+                    }
+                }
+                launch {
                     viewModel.telemetryHistory.collect { history ->
                         historyAdapter.submitList(history)
                         updateHistoryEmptyVisibility(history.isEmpty(), viewModel.firestoreError.value)
@@ -112,57 +135,121 @@ class MonitorFragment : Fragment() {
             if (isEmpty && errorMsg.isNullOrBlank()) View.VISIBLE else View.GONE
     }
 
+    private fun renderPowerMetrics(metrics: AndroidPowerMetrics) {
+        val ctx = requireContext()
+        val colorOk = ContextCompat.getColor(ctx, R.color.status_ok)
+        val colorWarn = ContextCompat.getColor(ctx, R.color.status_warning)
+        val colorDanger = ContextCompat.getColor(ctx, R.color.status_danger)
+
+        val chargingNote = if (metrics.isCharging) " • Cargando" else ""
+        binding.tvAndroidBattery.text = getString(
+            R.string.power_android_battery_value,
+            metrics.batteryPercent,
+            metrics.voltageMv,
+            metrics.temperatureC,
+            chargingNote
+        )
+        binding.tvAndroidBattery.setTextColor(
+            when {
+                metrics.batteryPercent <= 20 && !metrics.isCharging -> colorDanger
+                metrics.batteryPercent <= 40 && !metrics.isCharging -> colorWarn
+                else -> colorOk
+            }
+        )
+
+        binding.tvAndroidCurrent.text = if (metrics.hasHardwareCurrentSensor) {
+            getString(
+                R.string.power_android_current_value,
+                metrics.currentMa,
+                metrics.powerMw
+            )
+        } else {
+            getString(R.string.power_android_current_unavailable)
+        }
+
+        isSyncingEcoSwitch = true
+        try {
+            if (binding.switchEcoMode.isChecked != metrics.manualEcoRequested) {
+                binding.switchEcoMode.isChecked = metrics.manualEcoRequested
+            }
+        } finally {
+            isSyncingEcoSwitch = false
+        }
+
+        binding.tvPowerOptimizationSummary.text = metrics.optimizationSummary
+        binding.cardPowerOptimization.strokeColor = if (metrics.ecoModeActive) colorOk else colorWarn
+    }
+
     private fun renderLiveState(state: VehicleLiveState) {
         val ctx = requireContext()
         val colorOk = ContextCompat.getColor(ctx, R.color.status_ok)
         val colorWarn = ContextCompat.getColor(ctx, R.color.status_warning)
         val colorDanger = ContextCompat.getColor(ctx, R.color.status_danger)
-        val isPlainArduino = state.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN
 
-        // Estado Bluetooth / Enlace
+        // Estado Bluetooth / Wi-Fi TCP / Reconexión Automática
         binding.tvBtStatus.text = when (state.connectionStatus) {
-            ConnectionStatus.CONNECTED -> "Conectado: ${state.connectedDeviceName}"
-            ConnectionStatus.CONNECTING -> "Conectando…"
-            ConnectionStatus.LISTENING -> "Escuchando conexión…"
+            ConnectionStatus.CONNECTED -> "Conectado (${state.transportLabel}): ${state.connectedDeviceName}"
+            ConnectionStatus.CONNECTING -> "Conectando (${state.transportLabel})…"
+            ConnectionStatus.RECONNECTING ->
+                "Reconectando (${state.reconnectAttempt}/${state.maxReconnectAttempts})…"
+            ConnectionStatus.LISTENING -> "Escuchando (${state.transportLabel})…"
             ConnectionStatus.ERROR -> "Error de enlace"
             ConnectionStatus.DISCONNECTED -> "Desconectado"
         }
         val statusColor = when (state.connectionStatus) {
             ConnectionStatus.CONNECTED -> colorOk
-            ConnectionStatus.CONNECTING, ConnectionStatus.LISTENING -> colorWarn
+            ConnectionStatus.CONNECTING,
+            ConnectionStatus.RECONNECTING,
+            ConnectionStatus.LISTENING -> colorWarn
             ConnectionStatus.ERROR, ConnectionStatus.DISCONNECTED -> colorDanger
         }
         binding.tvBtStatus.setTextColor(statusColor)
 
-        binding.tvBtDetail.text = if (isPlainArduino) {
-            "${state.statusDetail}\nTX #${state.lastTxSeq} | RX Sensor #${state.lastRxSeq}"
-        } else {
-            "${state.statusDetail}\nTX #${state.lastTxSeq} | RX #${state.lastRxSeq}"
+        // Badge de seguridad criptográfica + autenticación mutua
+        binding.tvSecurityBadge.text = when (state.mutualAuthStatus) {
+            MutualAuthStatus.VERIFIED -> getString(R.string.security_badge_verified)
+            MutualAuthStatus.IN_PROGRESS -> getString(R.string.security_badge_in_progress)
+            MutualAuthStatus.FAILED -> getString(R.string.security_badge_failed)
+            MutualAuthStatus.NONE -> getString(R.string.security_badge_idle)
         }
+        binding.tvSecurityBadge.setTextColor(
+            when (state.mutualAuthStatus) {
+                MutualAuthStatus.VERIFIED -> colorOk
+                MutualAuthStatus.IN_PROGRESS -> colorWarn
+                MutualAuthStatus.FAILED -> colorDanger
+                MutualAuthStatus.NONE -> colorWarn
+            }
+        )
+
+        binding.tvBtDetail.text = getString(
+            R.string.bt_detail_seq,
+            state.statusDetail,
+            state.lastTxSeq,
+            state.lastRxSeq
+        )
         binding.tvLastFrameLog.text = state.lastFrameLog
 
+        val hbMs = viewModel.powerMetrics.value.heartbeatIntervalMs
         val linkActiveOk = state.heartbeatActive && !state.failSafeActivado
         val hbColor = if (linkActiveOk) colorOk else colorDanger
         binding.viewHeartbeatDot.backgroundTintList = ColorStateList.valueOf(hbColor)
         binding.viewHeartbeatDot.alpha = when {
             !state.heartbeatActive -> 0.45f
-            isPlainArduino -> 1.0f
             state.heartbeatPulseToggle -> 1.0f
             else -> 0.35f
         }
         binding.tvHeartbeatStatus.text = when {
-            isPlainArduino && linkActiveOk -> "HC-05 OK (F/B/S)"
-            isPlainArduino -> "HC-05 desconectado"
-            state.heartbeatActive -> "Heartbeat 400 ms OK"
-            else -> "Heartbeat detenido"
+            state.connectionStatus == ConnectionStatus.RECONNECTING -> "Reconectando…"
+            state.heartbeatActive -> "HB ${hbMs}ms OK"
+            else -> "HB detenido"
         }
         binding.tvHeartbeatStatus.setTextColor(hbColor)
 
-        // Botones de prueba y reinicio Fail-Safe (prueba Heartbeat solo en protocolo AES-128)
-        val isConsoleConnected = state.operatingMode == OperatingMode.CONSOLE_OPERATOR &&
-            state.connectionStatus == ConnectionStatus.CONNECTED
-        binding.btnTestFailSafe.visibility =
-            if (isConsoleConnected && !isPlainArduino) View.VISIBLE else View.GONE
+        // Botones de prueba y reinicio Fail-Safe (habilitados con AES-128 verificado)
+        val isConsoleVerified = state.operatingMode == OperatingMode.CONSOLE_OPERATOR &&
+            state.connectionStatus == ConnectionStatus.CONNECTED &&
+            state.mutualAuthStatus == MutualAuthStatus.VERIFIED
+        binding.btnTestFailSafe.visibility = if (isConsoleVerified) View.VISIBLE else View.GONE
         binding.btnResetFailSafe.visibility =
             if (state.failSafeActivado && state.operatingMode == OperatingMode.CONSOLE_OPERATOR) {
                 View.VISIBLE
@@ -182,15 +269,15 @@ class MonitorFragment : Fragment() {
             }
         }
 
-        // Sensor Grove Ultrasonic Ranger v2.0 (umbral <= 20 cm en reversa)
+        // Sensor HC-SR04 (alerta buzzer <= 30 cm, corte automático Fail-Safe <= 20 cm en reversa)
         val isObstacleNear = state.hasLiveSensorReading &&
             state.distanciaCm <= BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM
-        if (isPlainArduino && !state.hasLiveSensorReading) {
+        if (!state.hasLiveSensorReading) {
             binding.tvDistanceCm.text = getString(R.string.sensor_waiting_hc05)
             binding.tvDistanceCm.setTextColor(colorWarn)
             binding.progressDistance.progress = 0
             binding.progressDistance.setIndicatorColor(colorWarn)
-        } else if (isPlainArduino && state.distanciaCm >= BluetoothSppRepository.MAX_GROVE_DISTANCE_CM) {
+        } else if (state.distanciaCm >= BluetoothSppRepository.MAX_SENSOR_DISTANCE_CM) {
             binding.tvDistanceCm.text = getString(R.string.sensor_no_echo)
             binding.tvDistanceCm.setTextColor(colorOk)
             binding.progressDistance.progress = 100
@@ -198,7 +285,7 @@ class MonitorFragment : Fragment() {
         } else {
             val sensorColor = when {
                 isObstacleNear -> colorDanger
-                state.distanciaCm <= 60 -> colorWarn
+                state.distanciaCm <= BluetoothSppRepository.BUZZER_ALERT_DISTANCE_CM -> colorWarn
                 else -> colorOk
             }
             binding.tvDistanceCm.text = getString(R.string.sensor_distance_cm, state.distanciaCm)
@@ -208,30 +295,38 @@ class MonitorFragment : Fragment() {
         }
 
         // Telemetría en vivo
-        if (isPlainArduino) {
-            binding.tvTelemetryPwm.text = if (state.velocidadPwm > 0) {
-                getString(R.string.telemetry_pwm_rpm_active, BluetoothSppRepository.STEPPER_RPM)
-            } else {
-                getString(R.string.telemetry_pwm_rpm_stopped)
-            }
-            binding.tvTelemetryFailSafe.text = if (state.failSafeActivado) {
-                getString(R.string.telemetry_failsafe_link_lost)
-            } else {
-                getString(R.string.telemetry_failsafe_ok_reverse)
-            }
+        val pwmPct = ((state.velocidadPwm / 255.0) * 100.0).toInt().coerceIn(0, 100)
+        binding.tvTelemetryPwm.text =
+            getString(R.string.telemetry_pwm_percent, state.velocidadPwm, pwmPct)
+        binding.tvTelemetryFailSafe.text = if (state.failSafeActivado) {
+            getString(R.string.telemetry_failsafe_triggered)
         } else {
-            val pwmPct = ((state.velocidadPwm / 255.0) * 100.0).toInt().coerceIn(0, 100)
-            binding.tvTelemetryPwm.text =
-                getString(R.string.telemetry_pwm_percent, state.velocidadPwm, pwmPct)
-            binding.tvTelemetryFailSafe.text = if (state.failSafeActivado) {
-                getString(R.string.telemetry_failsafe_triggered)
-            } else {
-                getString(R.string.telemetry_failsafe_ok_watchdog)
-            }
+            getString(R.string.telemetry_failsafe_ok_watchdog)
         }
         binding.tvTelemetryMotor.text = state.estadoMotor
         binding.tvTelemetryMode.text = state.modoConduccion
         binding.tvTelemetryFailSafe.setTextColor(if (state.failSafeActivado) colorDanger else colorOk)
+
+        // Telemetría energética y Buffer Offline del Arduino Uno (MCU)
+        if (state.hasMcuPowerTelemetry) {
+            val mcuModeLabel = if (state.mcuEcoActive) "MCU Eco ACTIVO" else "MCU Normal"
+            binding.tvMcuPower.text = getString(
+                R.string.power_mcu_value,
+                state.mcuVccMv,
+                state.mcuCurrentMa,
+                state.mcuPowerMw,
+                mcuModeLabel
+            )
+            binding.tvMcuPower.setTextColor(if (state.mcuVccMv in 1..4400) colorDanger else colorOk)
+        } else {
+            binding.tvMcuPower.text = getString(R.string.power_mcu_waiting)
+            binding.tvMcuPower.setTextColor(colorWarn)
+        }
+        binding.tvMcuBufferStatus.text = getString(
+            R.string.power_buffer_value,
+            state.mcuBufferPending,
+            state.mcuBufferSyncedTotal
+        )
 
         // Alertas OT / Proximidad
         val hasAlert = state.failSafeActivado ||

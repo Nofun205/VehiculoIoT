@@ -13,7 +13,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import cl.inacap.vehiculoiot.R
 import cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository
-import cl.inacap.vehiculoiot.bluetooth.LinkProtocol
+import cl.inacap.vehiculoiot.bluetooth.ConnectionStatus
+import cl.inacap.vehiculoiot.bluetooth.MutualAuthStatus
 import cl.inacap.vehiculoiot.bluetooth.OperatingMode
 import cl.inacap.vehiculoiot.bluetooth.VehicleLiveState
 import cl.inacap.vehiculoiot.databinding.FragmentActuatorBinding
@@ -78,7 +79,7 @@ class ActuatorFragment : Fragment() {
             }
         }
 
-        // Soporta modo continuo (por defecto para motores 28BYJ-48 a 10 RPM) o mantener presionado
+        // Todos los comandos direccionales viajan cifrados con AES-128-CBC + CRC-16 + Auth Mutua
         bindDirectionalControl(binding.btnForward, ProtocolFrame.CMD_FORWARD)
         bindDirectionalControl(binding.btnBackward, ProtocolFrame.CMD_BACKWARD)
         bindDirectionalControl(binding.btnLeft, ProtocolFrame.CMD_LEFT)
@@ -139,7 +140,10 @@ class ActuatorFragment : Fragment() {
         isSyncingUi = true
         try {
             val isConsole = state.operatingMode == OperatingMode.CONSOLE_OPERATOR
-            val isPlainArduino = state.linkProtocol == LinkProtocol.ARDUINO_HC05_PLAIN
+            val isConnectedAndVerified = state.connectionStatus == ConnectionStatus.CONNECTED &&
+                state.mutualAuthStatus == MutualAuthStatus.VERIFIED
+            val isAuthenticating = state.connectionStatus == ConnectionStatus.CONNECTED &&
+                state.mutualAuthStatus != MutualAuthStatus.VERIFIED
 
             binding.tvVehicleNodeNotice.visibility = if (isConsole) View.GONE else View.VISIBLE
 
@@ -153,8 +157,7 @@ class ActuatorFragment : Fragment() {
                 binding.switchHoldToMove.isChecked = state.holdToMove
             }
 
-            // En modo Arduino HC-05 el umbral de 20 cm en reversa y los 10 RPM son fijos en el sketch
-            binding.cardDrivingMode.visibility = if (isPlainArduino) View.GONE else View.VISIBLE
+            binding.cardDrivingMode.visibility = View.VISIBLE
             binding.rbAsistido.isEnabled = isConsole
             binding.rbManual.isEnabled = isConsole
             val targetRadioId = if (state.modoConduccion == Telemetria.MODO_MANUAL) {
@@ -166,44 +169,42 @@ class ActuatorFragment : Fragment() {
                 binding.rgDrivingMode.check(targetRadioId)
             }
 
-            if (isPlainArduino) {
-                binding.sliderPwm.visibility = View.GONE
-                binding.tvArduinoSpeedInfo.visibility = View.VISIBLE
-                binding.tvPwmValue.text = getString(
-                    R.string.actuator_fixed_rpm_value,
-                    BluetoothSppRepository.STEPPER_RPM
-                )
-            } else {
-                binding.sliderPwm.visibility = View.VISIBLE
-                binding.tvArduinoSpeedInfo.visibility = View.GONE
-                binding.sliderPwm.isEnabled = isConsole
-                val sliderFloat = state.pwmSliderPercent.toFloat().coerceIn(0f, 100f)
-                if (binding.sliderPwm.value != sliderFloat) {
-                    binding.sliderPwm.value = sliderFloat
-                }
-                updatePwmLabel(state.pwmSliderPercent)
+            binding.sliderPwm.visibility = View.VISIBLE
+            binding.tvArduinoSpeedInfo.visibility = View.GONE
+            binding.sliderPwm.isEnabled = isConsole
+            val sliderFloat = state.pwmSliderPercent.toFloat().coerceIn(0f, 100f)
+            if (binding.sliderPwm.value != sliderFloat) {
+                binding.sliderPwm.value = sliderFloat
             }
+            updatePwmLabel(state.pwmSliderPercent)
 
-            // En el sketch Arduino solo existen 'F', 'B' y 'S' (ambos motores giran juntos)
-            val turnVisibility = if (isPlainArduino) View.GONE else View.VISIBLE
-            binding.btnLeft.visibility = turnVisibility
-            binding.btnRight.visibility = turnVisibility
+            binding.btnLeft.visibility = View.VISIBLE
+            binding.btnRight.visibility = View.VISIBLE
 
-            val canDrive = isConsole && state.motoresHabilitados && !state.failSafeActivado
+            val canDrive = isConsole &&
+                state.motoresHabilitados &&
+                !state.failSafeActivado &&
+                !isAuthenticating
             val reverseBlockedByOt = state.hasLiveSensorReading &&
                 state.modoConduccion == Telemetria.MODO_ASISTIDO &&
                 state.distanciaCm <= BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM
 
             binding.btnForward.isEnabled = canDrive
             binding.btnBackward.isEnabled = canDrive && !reverseBlockedByOt
-            binding.btnLeft.isEnabled = canDrive && !isPlainArduino
-            binding.btnRight.isEnabled = canDrive && !isPlainArduino
+            binding.btnLeft.isEnabled = canDrive
+            binding.btnRight.isEnabled = canDrive
             binding.btnStop.isEnabled = isConsole
             binding.btnEmergencyStop.isEnabled = isConsole
 
-            val otNote = if (reverseBlockedByOt) " • REVERSA BLOQUEADA (≤ 20 cm)" else ""
-            binding.tvActuatorLiveStatus.text = if (isPlainArduino && !state.hasLiveSensorReading) {
-                getString(R.string.actuator_live_status_arduino_no_sensor, state.estadoMotor)
+            val otNote = when {
+                isAuthenticating -> " • Verificando Auth Mutua AES-128…"
+                !isConnectedAndVerified && state.connectionStatus == ConnectionStatus.RECONNECTING ->
+                    " • Reconectando enlace…"
+                reverseBlockedByOt -> " • REVERSA BLOQUEADA (≤ 20 cm)"
+                else -> ""
+            }
+            binding.tvActuatorLiveStatus.text = if (!state.hasLiveSensorReading) {
+                getString(R.string.actuator_live_status_arduino_no_sensor, "${state.estadoMotor}$otNote")
             } else {
                 getString(
                     R.string.actuator_live_status_default,
