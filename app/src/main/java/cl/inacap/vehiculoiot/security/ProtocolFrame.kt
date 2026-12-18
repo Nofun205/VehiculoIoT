@@ -125,12 +125,12 @@ class Aes128FrameCipher(keyBytes: ByteArray) {
         System.arraycopy(iv, 0, combined, 0, iv.size)
         System.arraycopy(cipherBytes, 0, combined, iv.size, cipherBytes.size)
 
-        return Base64.Default.encode(combined)
+        return Base64.encode(combined)
     }
 
     fun decryptAndValidate(wireLine: String, lastAcceptedSeq: Long): FrameDecodeResult {
         val plainText = try {
-            val combined = Base64.Default.decode(wireLine.trim())
+            val combined = Base64.decode(wireLine.trim())
             if (combined.size <= 16) {
                 return FrameDecodeResult.InvalidCrypto("Payload AES demasiado corto.")
             }

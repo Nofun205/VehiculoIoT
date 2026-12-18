@@ -13,4 +13,6 @@
     <color name="status_danger">#C62828</color>
     <color name="error_container">#FFEBEE</color>
     <color name="error_on_container">#B71C1C</color>
+    <color name="success_container">#E8F5E9</color>
+    <color name="success_on_container">#1B5E20</color>
 </resources>

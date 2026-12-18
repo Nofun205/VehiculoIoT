@@ -253,6 +253,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -264,7 +265,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Velocidad PWM"
+                            android:text="@string/telemetry_label_pwm"
                             android:textAppearance="?attr/textAppearanceLabelMedium"
                             android:textColor="?android:attr/textColorSecondary" />
 
@@ -286,7 +287,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Estado Motores"
+                            android:text="@string/telemetry_label_motor"
                             android:textAppearance="?attr/textAppearanceLabelMedium"
                             android:textColor="?android:attr/textColorSecondary" />
 
@@ -304,6 +305,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -315,7 +317,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Modo Conducción"
+                            android:text="@string/telemetry_label_mode"
                             android:textAppearance="?attr/textAppearanceLabelMedium"
                             android:textColor="?android:attr/textColorSecondary" />
 
@@ -337,7 +339,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Estado Fail-Safe"
+                            android:text="@string/telemetry_label_failsafe"
                             android:textAppearance="?attr/textAppearanceLabelMedium"
                             android:textColor="?android:attr/textColorSecondary" />
 
@@ -403,12 +405,38 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/card_history_title"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/card_history_title"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRetryFirestore"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="36dp"
+                        android:text="@string/btn_retry_firestore"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvFirestoreError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="@color/status_danger"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/tvHistoryEmpty"

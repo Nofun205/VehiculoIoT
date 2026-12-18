@@ -39,6 +39,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.milliseconds
 
 enum class OperatingMode {
     CONSOLE_OPERATOR,
@@ -269,7 +270,7 @@ class BluetoothSppRepository(context: Context) {
             )
         }
 
-        connectionJob = repoScope.launch {
+        connectionJob = repoScope.launch(Dispatchers.IO) {
             try {
                 val socket = Socket()
                 socket.tcpNoDelay = true
@@ -439,7 +440,7 @@ class BluetoothSppRepository(context: Context) {
                     }
                 }
             }
-            candidates.firstOrNull { it.first.startsWith("wlan") }?.second
+            candidates.firstOrNull { (name, _) -> name.startsWith("wlan") }?.second
                 ?: candidates.firstOrNull()?.second
         } catch (_: Exception) {
             null
@@ -474,7 +475,7 @@ class BluetoothSppRepository(context: Context) {
                     else -> "Conectado vía $transportLabel a $peerName"
                 },
                 hasLiveSensorReading = !isPlainArduino,
-                motoresHabilitados = if (isPlainArduino) true else it.motoresHabilitados,
+                motoresHabilitados = isPlainArduino || it.motoresHabilitados,
                 velocidadPwm = 0,
                 estadoMotor = if (isPlainArduino) "DETENIDO (S)" else "DETENIDO",
                 failSafeActivado = false,
@@ -695,7 +696,7 @@ class BluetoothSppRepository(context: Context) {
                     }
                 }
 
-                delay(HEARTBEAT_INTERVAL_MS)
+                delay(HEARTBEAT_INTERVAL_MS.milliseconds)
             }
         }
     }
@@ -750,7 +751,7 @@ class BluetoothSppRepository(context: Context) {
                 if (tickCounter % 2 == 0) {
                     sendCurrentVehicleTelemetry()
                 }
-                delay(200L)
+                delay(200.milliseconds)
             }
         }
     }
@@ -928,7 +929,7 @@ class BluetoothSppRepository(context: Context) {
                 modoConduccion = modo,
                 failSafeActivado = failSafe,
                 alertaOt = alerta,
-                motoresHabilitados = if (failSafe) false else it.motoresHabilitados,
+                motoresHabilitados = !failSafe && it.motoresHabilitados,
                 lastRxSeq = frame.seq,
                 lastFrameLog = "RX #${frame.seq} TEL ${dist}cm PWM=$pwm $estadoMotor"
             )
@@ -1282,22 +1283,23 @@ class BluetoothSppRepository(context: Context) {
     }
 
     fun disconnect() {
-        // Si estamos conectados al Arduino HC-05, enviar 'S' antes de cerrar el socket para detener motores
-        if (activeProtocol == LinkProtocol.ARDUINO_HC05_PLAIN) {
-            try {
-                outputStream?.let { stream ->
-                    stream.write(CMD_CHAR_STOP.code)
-                    stream.flush()
-                }
-            } catch (_: IOException) {
-            }
-        }
+        val protocolBeforeClose = activeProtocol
+        val streamToClose = outputStream
+        val btSocketToClose = activeSocket
+        val btServerToClose = serverSocket
+        val tcpSocketToClose = activeTcpSocket
+        val tcpServerToClose = tcpServerSocket
+
+        outputStream = null
+        activeSocket = null
+        serverSocket = null
+        activeTcpSocket = null
+        tcpServerSocket = null
 
         connectionJob?.cancel()
         readerJob?.cancel()
         heartbeatJob?.cancel()
         vehicleWatchdogJob?.cancel()
-        closeStreamsQuietly()
         pauseHeartbeatForTest = false
         _state.update {
             it.copy(
@@ -1309,6 +1311,37 @@ class BluetoothSppRepository(context: Context) {
                 motoresHabilitados = false,
                 heartbeatActive = false
             )
+        }
+
+        // Cerrar sockets y enviar 'S' de parada fuera del hilo principal (evita NetworkOnMainThreadException / ANR)
+        CoroutineScope(Dispatchers.IO).launch {
+            if (protocolBeforeClose == LinkProtocol.ARDUINO_HC05_PLAIN && streamToClose != null) {
+                try {
+                    streamToClose.write(CMD_CHAR_STOP.code)
+                    streamToClose.flush()
+                } catch (_: IOException) {
+                }
+            }
+            try {
+                streamToClose?.close()
+            } catch (_: IOException) {
+            }
+            try {
+                btSocketToClose?.close()
+            } catch (_: IOException) {
+            }
+            try {
+                btServerToClose?.close()
+            } catch (_: IOException) {
+            }
+            try {
+                tcpSocketToClose?.close()
+            } catch (_: IOException) {
+            }
+            try {
+                tcpServerToClose?.close()
+            } catch (_: IOException) {
+            }
         }
     }
 

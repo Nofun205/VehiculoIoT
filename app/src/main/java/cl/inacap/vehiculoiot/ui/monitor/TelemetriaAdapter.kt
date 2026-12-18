@@ -36,13 +36,21 @@ class TelemetriaAdapter :
 
         fun bind(item: Telemetria) {
             val ctx = binding.root.context
-            binding.tvItemSummary.text =
-                "${item.distanciaCm} cm • PWM ${item.velocidadPwm} • ${item.estadoMotor}"
+            binding.tvItemSummary.text = ctx.getString(
+                R.string.telemetry_item_summary,
+                item.distanciaCm,
+                item.velocidadPwm,
+                item.estadoMotor
+            )
             binding.tvItemTime.text = timeFormat.format(item.timestamp.toDate())
 
             val failSafeTag = if (item.failSafeActivado) " • FAIL-SAFE" else ""
-            binding.tvItemDetail.text =
-                "Modo: ${item.modoConduccion} • ${item.alertaOt}$failSafeTag"
+            binding.tvItemDetail.text = ctx.getString(
+                R.string.telemetry_item_detail,
+                item.modoConduccion,
+                item.alertaOt,
+                failSafeTag
+            )
 
             val hasAlert = item.failSafeActivado ||
                 item.distanciaCm <= cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM ||

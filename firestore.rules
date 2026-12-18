@@ -56,13 +56,15 @@ service cloud.firestore {
     function isValidatedUser() {
       return hasValidProfile() &&
              currentUserData().validado == true &&
-             currentUserData().rol in ['admin', 'operador'];
+             currentUserData().rol is string &&
+             currentUserData().rol.lower() in ['admin', 'operador'];
     }
 
     function isValidatedAdmin() {
       return hasValidProfile() &&
              currentUserData().validado == true &&
-             currentUserData().rol == 'admin';
+             currentUserData().rol is string &&
+             currentUserData().rol.lower() == 'admin';
     }
 
     function hasOnlyAllowedFields(fields) {

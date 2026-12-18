@@ -169,7 +169,10 @@ class ActuatorFragment : Fragment() {
             if (isPlainArduino) {
                 binding.sliderPwm.visibility = View.GONE
                 binding.tvArduinoSpeedInfo.visibility = View.VISIBLE
-                binding.tvPwmValue.text = "${BluetoothSppRepository.STEPPER_RPM} RPM (Fija)"
+                binding.tvPwmValue.text = getString(
+                    R.string.actuator_fixed_rpm_value,
+                    BluetoothSppRepository.STEPPER_RPM
+                )
             } else {
                 binding.sliderPwm.visibility = View.VISIBLE
                 binding.tvArduinoSpeedInfo.visibility = View.GONE
@@ -200,9 +203,14 @@ class ActuatorFragment : Fragment() {
 
             val otNote = if (reverseBlockedByOt) " • REVERSA BLOQUEADA (≤ 20 cm)" else ""
             binding.tvActuatorLiveStatus.text = if (isPlainArduino && !state.hasLiveSensorReading) {
-                "Motor: ${state.estadoMotor} • Sensor reversa activo en Arduino (≤ 20 cm)"
+                getString(R.string.actuator_live_status_arduino_no_sensor, state.estadoMotor)
             } else {
-                "Distancia: ${state.distanciaCm} cm • Motor: ${state.estadoMotor}$otNote"
+                getString(
+                    R.string.actuator_live_status_default,
+                    state.distanciaCm,
+                    state.estadoMotor,
+                    otNote
+                )
             }
         } finally {
             isSyncingUi = false
@@ -211,7 +219,7 @@ class ActuatorFragment : Fragment() {
 
     private fun updatePwmLabel(percent: Int) {
         val pwm255 = ((percent / 100.0) * 255.0).toInt().coerceIn(0, 255)
-        binding.tvPwmValue.text = "$percent% (PWM $pwm255)"
+        binding.tvPwmValue.text = getString(R.string.actuator_pwm_value, percent, pwm255)
     }
 
     override fun onDestroyView() {

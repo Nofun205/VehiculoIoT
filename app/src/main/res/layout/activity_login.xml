@@ -154,6 +154,18 @@
                     tools:text="Acceso bloqueado: tu cuenta aún no ha sido validada."
                     tools:visibility="visible" />
 
+                <TextView
+                    android:id="@+id/tvInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@color/success_container"
+                    android:padding="12dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="@color/success_on_container"
+                    android:visibility="gone"
+                    tools:text="Enlace de recuperación enviado a tu correo." />
+
                 <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/progressLogin"
                     android:layout_width="match_parent"
@@ -170,6 +182,14 @@
                     android:minHeight="52dp"
                     android:text="@string/btn_iniciar_sesion"
                     android:textAllCaps="true" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRecuperarPassword"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/btn_recuperar_password" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

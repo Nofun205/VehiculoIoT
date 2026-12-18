@@ -11,18 +11,28 @@
     <string name="role_operador">Operador</string>
     <string name="role_admin">Administrador</string>
     <string name="btn_iniciar_sesion">INICIAR SESIÓN</string>
+    <string name="btn_recuperar_password">¿Olvidaste tu contraseña? Recuperar acceso</string>
     <string name="btn_cerrar_sesion">Cerrar sesión</string>
 
-    <!-- Validación y errores de login -->
+    <!-- Validación, bloqueo de intentos y recuperación de contraseña -->
     <string name="error_email_invalido">Ingresa un correo electrónico válido.</string>
     <string name="error_password_corta">La contraseña debe tener al menos 6 caracteres.</string>
     <string name="error_credenciales">Correo o contraseña incorrectos.</string>
+    <string name="error_credenciales_intentos">Correo o contraseña incorrectos. Te quedan %1$d de %2$d intentos antes del bloqueo temporal.</string>
+    <string name="error_credenciales_ultimo_intento">Correo o contraseña incorrectos. Te queda 1 intento antes de bloquear la cuenta.</string>
+    <string name="error_cuenta_bloqueada_intentos">Cuenta bloqueada tras superar el máximo de %1$d intentos fallidos. Intenta nuevamente en %2$s o usa la recuperación de contraseña.</string>
     <string name="error_sin_red">Sin conexión a Internet. Verifica tu red e intenta nuevamente.</string>
     <string name="error_perfil_no_encontrado">Tu cuenta no tiene un perfil registrado en Firestore.</string>
     <string name="error_cuenta_no_validada">Acceso bloqueado: tu cuenta aún no ha sido validada por un administrador.</string>
     <string name="error_rol_no_coincide">Acceso denegado: tu cuenta no corresponde al rol seleccionado (%1$s).</string>
     <string name="error_auth_generico">No se pudo iniciar sesión: %1$s</string>
     <string name="verificando_sesion">Verificando sesión activa…</string>
+    <string name="reset_password_dialog_title">Recuperar contraseña</string>
+    <string name="reset_password_dialog_message">Ingresa el correo registrado en tu cuenta. Firebase Authentication te enviará un enlace seguro para restablecer tu contraseña.</string>
+    <string name="reset_password_btn_send">Enviar enlace</string>
+    <string name="reset_password_sent">Si el correo %1$s está registrado, recibirás un enlace para restablecer tu contraseña. Revisa tu bandeja de entrada o spam.</string>
+    <string name="reset_password_too_many">Demasiadas solicitudes de recuperación. Intenta nuevamente en unos minutos.</string>
+    <string name="reset_password_error">No se pudo enviar el enlace de recuperación: %1$s</string>
 
     <!-- Admin -->
     <string name="admin_title">Panel de Administración</string>
@@ -38,6 +48,7 @@
     <string name="admin_btn_cancelar">Cancelar</string>
     <string name="admin_self_protected">Tu sesión actual (protegida)</string>
     <string name="admin_error_nombre">Ingresa el nombre del usuario.</string>
+    <string name="admin_stats_summary">Usuarios: %1$d • Validados: %2$d • Pendientes/Revocados: %3$d</string>
 
     <!-- MainActivity / Navegación Operador -->
     <string name="operator_title">Vehículo IoT</string>
@@ -65,13 +76,30 @@
     <string name="heartbeat_label">Enlace activo</string>
     <string name="card_sensor_title">Sensor Grove Ultrasonic Ranger v2.0 (Pin D6)</string>
     <string name="sensor_threshold_hint">Reversa (B): alerta sonora ≤ 100 cm y frenado automático ≤ 20 cm en Arduino</string>
+    <string name="sensor_waiting_hc05">Esperando sensor HC-05…</string>
+    <string name="sensor_no_echo">Sin eco (&gt; 350 cm)</string>
+    <string name="sensor_distance_cm">%1$d cm</string>
     <string name="card_simulator_title">Simulador Nodo Vehículo (2do Android)</string>
     <string name="simulator_distance_label">Distancia simulada Grove v2.0: %1$d cm</string>
     <string name="simulator_watchdog_info">Watchdog Fail-Safe activo: corte automático si pasan &gt; 1000 ms sin Heartbeat.</string>
     <string name="card_telemetry_title">Telemetría en Vivo</string>
+    <string name="telemetry_label_pwm">Velocidad PWM</string>
+    <string name="telemetry_label_motor">Estado Motores</string>
+    <string name="telemetry_label_mode">Modo Conducción</string>
+    <string name="telemetry_label_failsafe">Estado Fail-Safe</string>
+    <string name="telemetry_pwm_rpm_active">%1$d RPM (28BYJ-48)</string>
+    <string name="telemetry_pwm_rpm_stopped">0 RPM (Detenido)</string>
+    <string name="telemetry_pwm_percent">%1$d (%2$d%%)</string>
+    <string name="telemetry_failsafe_link_lost">ENLACE PERDIDO (Parada)</string>
+    <string name="telemetry_failsafe_ok_reverse">OK (Reversa ≤ 20 cm)</string>
+    <string name="telemetry_failsafe_triggered">ACTIVADO (Corte PWM=0)</string>
+    <string name="telemetry_failsafe_ok_watchdog">OK (Watchdog 1000 ms)</string>
+    <string name="telemetry_item_summary">%1$d cm • PWM %2$d • %3$s</string>
+    <string name="telemetry_item_detail">Modo: %1$s • %2$s%3$s</string>
     <string name="card_alerts_title">Alertas de Seguridad OT / Proximidad</string>
     <string name="card_history_title">Historial en Tiempo Real (Firestore)</string>
     <string name="history_empty">Aún no hay lecturas guardadas en telemetria_sensores.</string>
+    <string name="btn_retry_firestore">Reintentar</string>
     <string name="btn_reset_failsafe">Reiniciar Sesión Fail-Safe</string>
     <string name="btn_test_failsafe">Simular Pérdida Heartbeat</string>
     <string name="btn_resume_heartbeat">Reanudar Heartbeat</string>
@@ -84,6 +112,10 @@
     <string name="mode_asistido">Asistido (Protección reversa ≤ 20 cm)</string>
     <string name="mode_manual">Manual (Sin interbloqueo en app)</string>
     <string name="card_pwm_title">Velocidad de Motores</string>
+    <string name="actuator_fixed_rpm_value">%1$d RPM (Fija)</string>
+    <string name="actuator_pwm_value">%1$d%% (PWM %2$d)</string>
+    <string name="actuator_live_status_arduino_no_sensor">Motor: %1$s • Sensor reversa activo en Arduino (≤ 20 cm)</string>
+    <string name="actuator_live_status_default">Distancia: %1$d cm • Motor: %2$s%3$s</string>
     <string name="arduino_fixed_speed_info">Velocidad fija configurada en Arduino: 10 RPM (Motor 1 D2-D5 + Motor 2 A0-A3)</string>
     <string name="card_dpad_title">Panel de Movimiento (Arduino HC-05)</string>
     <string name="switch_hold_to_move">Detener al soltar botón (mantener presionado)</string>

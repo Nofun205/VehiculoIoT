@@ -2,8 +2,8 @@ package cl.inacap.vehiculoiot.ui
 
 import android.app.Application
 import android.bluetooth.BluetoothDevice
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import cl.inacap.vehiculoiot.bluetooth.BluetoothSppRepository
 import cl.inacap.vehiculoiot.bluetooth.OperatingMode
 import cl.inacap.vehiculoiot.bluetooth.VehicleLiveState
@@ -12,14 +12,14 @@ import cl.inacap.vehiculoiot.security.SecureSessionManager
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * ViewModel compartido entre MainActivity, MonitorFragment y ActuatorFragment.
@@ -39,6 +39,9 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
 
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()
+
+    private val _firestoreError = MutableStateFlow<String?>(null)
+    val firestoreError: StateFlow<String?> = _firestoreError.asStateFlow()
 
     private var historyListener: ListenerRegistration? = null
     private var lastFirestoreWriteMs: Long = 0L
@@ -186,8 +189,13 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
             return
         }
 
-        val uid = Firebase.auth.currentUser?.uid ?: sessionManager.getUid().orEmpty()
-        if (uid.isBlank()) return
+        val uid = Firebase.auth.currentUser?.uid.orEmpty()
+        if (uid.isBlank()) {
+            val msg = "Sin sesión activa en Firebase Auth para guardar telemetría."
+            Log.w(TAG, msg)
+            _firestoreError.value = msg
+            return
+        }
 
         lastPersistedSnapshot = snapshot
         lastFirestoreWriteMs = now
@@ -213,25 +221,95 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
             failSafeActivado = state.failSafeActivado
         )
 
-        viewModelScope.launch(Dispatchers.IO) {
-            firestore.collection(Telemetria.COLLECTION)
-                .add(record.toFirestoreMap())
-        }
+        firestore.collection(Telemetria.COLLECTION)
+            .add(record.toFirestoreMap())
+            .addOnSuccessListener { docRef ->
+                Log.d(TAG, "Telemetría guardada en Firestore: ${docRef.id}")
+                if (_firestoreError.value?.startsWith("Error al guardar") == true) {
+                    _firestoreError.value = null
+                }
+            }
+            .addOnFailureListener { error ->
+                synchronized(this) {
+                    if (lastPersistedSnapshot == snapshot) {
+                        lastPersistedSnapshot = null
+                    }
+                }
+                val detail = formatFirestoreError("Error al guardar telemetría", error)
+                Log.e(TAG, detail, error)
+                _firestoreError.value = detail
+            }
+    }
+
+    fun refreshFirestoreHistory() {
+        _firestoreError.value = null
+        startFirestoreHistoryListener()
     }
 
     private fun startFirestoreHistoryListener() {
         historyListener?.remove()
+        val currentUser = Firebase.auth.currentUser
+        if (currentUser == null) {
+            _firestoreError.value = "Sin sesión activa en Firebase Auth. Cierra sesión y vuelve a ingresar."
+            return
+        }
+
         historyListener = firestore.collection(Telemetria.COLLECTION)
             .orderBy(Telemetria.FIELD_TIMESTAMP, Query.Direction.DESCENDING)
             .limit(20)
             .addSnapshotListener { snapshots, error ->
-                if (error != null || snapshots == null) return@addSnapshotListener
+                if (error != null) {
+                    val detail = formatFirestoreError("Error al leer historial", error)
+                    Log.e(TAG, detail, error)
+                    _firestoreError.value = detail
+                    return@addSnapshotListener
+                }
+                if (snapshots == null) return@addSnapshotListener
+
+                _firestoreError.value = null
                 val items = snapshots.documents.mapNotNull { doc ->
-                    val parsed = doc.toObject(Telemetria::class.java)
-                    parsed?.copy(id = doc.id)
+                    parseTelemetriaSafely(doc)
                 }
                 _telemetryHistory.value = items
             }
+    }
+
+    private fun parseTelemetriaSafely(doc: DocumentSnapshot): Telemetria? {
+        return runCatching {
+            doc.toObject(Telemetria::class.java)?.copy(id = doc.id)
+        }.getOrElse { error ->
+            Log.w(TAG, "Documento ${doc.id} con formato no estándar; usando lectura segura", error)
+            runCatching {
+                Telemetria(
+                    id = doc.id,
+                    timestamp = doc.getTimestamp(Telemetria.FIELD_TIMESTAMP) ?: Timestamp.now(),
+                    operadorUid = doc.getString(Telemetria.FIELD_OPERADOR_UID).orEmpty(),
+                    distanciaCm = (doc.getLong(Telemetria.FIELD_DISTANCIA_CM) ?: 0L).toInt(),
+                    velocidadPwm = (doc.getLong(Telemetria.FIELD_VELOCIDAD_PWM) ?: 0L).toInt(),
+                    estadoMotor = doc.getString(Telemetria.FIELD_ESTADO_MOTOR).orEmpty().ifBlank { "DETENIDO" },
+                    modoConduccion = doc.getString(Telemetria.FIELD_MODO_CONDUCCION).orEmpty()
+                        .ifBlank { Telemetria.MODO_ASISTIDO },
+                    alertaOt = doc.getString(Telemetria.FIELD_ALERTA_OT).orEmpty()
+                        .ifBlank { Telemetria.ALERTA_OK },
+                    failSafeActivado = doc.getBoolean(Telemetria.FIELD_FAIL_SAFE) ?: false
+                )
+            }.getOrNull()
+        }
+    }
+
+    private fun formatFirestoreError(prefix: String, error: Exception): String {
+        val code = (error as? FirebaseFirestoreException)?.code
+        return when (code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "$prefix (PERMISSION_DENIED): Revisa las reglas de Firestore y que tu usuario tenga validado=true y rol='operador'/'admin'."
+            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                "$prefix (UNAVAILABLE): Sin conexión con Cloud Firestore. Verifica Internet en el dispositivo."
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "$prefix (NOT_FOUND): La base de datos Cloud Firestore no existe o no está habilitada en el proyecto."
+            FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+                "$prefix (FAILED_PRECONDITION): Falta índice o configuración en Firestore (${error.localizedMessage ?: "error"})."
+            else -> "$prefix: ${error.localizedMessage ?: error.javaClass.simpleName}"
+        }
     }
 
     fun logoutAndRelease() {
@@ -244,10 +322,10 @@ class VehicleSharedViewModel(application: Application) : AndroidViewModel(applic
     override fun onCleared() {
         historyListener?.remove()
         repository.release()
-        super.onCleared()
     }
 
     companion object {
+        private const val TAG = "VehiculoIoT_Firestore"
         private const val DISTANCE_THROTTLE_MS = 1500L
     }
 }

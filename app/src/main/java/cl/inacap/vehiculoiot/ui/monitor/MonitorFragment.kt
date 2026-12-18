@@ -71,6 +71,10 @@ class MonitorFragment : Fragment() {
             viewModel.resetFailSafeSession()
             binding.btnTestFailSafe.text = getString(R.string.btn_test_failsafe)
         }
+
+        binding.btnRetryFirestore.setOnClickListener {
+            viewModel.refreshFirestoreHistory()
+        }
     }
 
     private fun observeViewModel() {
@@ -84,12 +88,28 @@ class MonitorFragment : Fragment() {
                 launch {
                     viewModel.telemetryHistory.collect { history ->
                         historyAdapter.submitList(history)
-                        binding.tvHistoryEmpty.visibility =
-                            if (history.isEmpty()) View.VISIBLE else View.GONE
+                        updateHistoryEmptyVisibility(history.isEmpty(), viewModel.firestoreError.value)
+                    }
+                }
+                launch {
+                    viewModel.firestoreError.collect { errorMsg ->
+                        val hasError = !errorMsg.isNullOrBlank()
+                        binding.tvFirestoreError.visibility = if (hasError) View.VISIBLE else View.GONE
+                        binding.tvFirestoreError.text = errorMsg.orEmpty()
+                        binding.btnRetryFirestore.visibility = if (hasError) View.VISIBLE else View.GONE
+                        updateHistoryEmptyVisibility(
+                            viewModel.telemetryHistory.value.isEmpty(),
+                            errorMsg
+                        )
                     }
                 }
             }
         }
+    }
+
+    private fun updateHistoryEmptyVisibility(isEmpty: Boolean, errorMsg: String?) {
+        binding.tvHistoryEmpty.visibility =
+            if (isEmpty && errorMsg.isNullOrBlank()) View.VISIBLE else View.GONE
     }
 
     private fun renderLiveState(state: VehicleLiveState) {
@@ -166,12 +186,12 @@ class MonitorFragment : Fragment() {
         val isObstacleNear = state.hasLiveSensorReading &&
             state.distanciaCm <= BluetoothSppRepository.OT_INTERLOCK_DISTANCE_CM
         if (isPlainArduino && !state.hasLiveSensorReading) {
-            binding.tvDistanceCm.text = "Esperando sensor HC-05…"
+            binding.tvDistanceCm.text = getString(R.string.sensor_waiting_hc05)
             binding.tvDistanceCm.setTextColor(colorWarn)
             binding.progressDistance.progress = 0
             binding.progressDistance.setIndicatorColor(colorWarn)
         } else if (isPlainArduino && state.distanciaCm >= BluetoothSppRepository.MAX_GROVE_DISTANCE_CM) {
-            binding.tvDistanceCm.text = "Sin eco (> 350 cm)"
+            binding.tvDistanceCm.text = getString(R.string.sensor_no_echo)
             binding.tvDistanceCm.setTextColor(colorOk)
             binding.progressDistance.progress = 100
             binding.progressDistance.setIndicatorColor(colorOk)
@@ -181,7 +201,7 @@ class MonitorFragment : Fragment() {
                 state.distanciaCm <= 60 -> colorWarn
                 else -> colorOk
             }
-            binding.tvDistanceCm.text = "${state.distanciaCm} cm"
+            binding.tvDistanceCm.text = getString(R.string.sensor_distance_cm, state.distanciaCm)
             binding.tvDistanceCm.setTextColor(sensorColor)
             binding.progressDistance.progress = state.distanciaCm.coerceIn(0, 100)
             binding.progressDistance.setIndicatorColor(sensorColor)
@@ -190,22 +210,23 @@ class MonitorFragment : Fragment() {
         // Telemetría en vivo
         if (isPlainArduino) {
             binding.tvTelemetryPwm.text = if (state.velocidadPwm > 0) {
-                "${BluetoothSppRepository.STEPPER_RPM} RPM (28BYJ-48)"
+                getString(R.string.telemetry_pwm_rpm_active, BluetoothSppRepository.STEPPER_RPM)
             } else {
-                "0 RPM (Detenido)"
+                getString(R.string.telemetry_pwm_rpm_stopped)
             }
             binding.tvTelemetryFailSafe.text = if (state.failSafeActivado) {
-                "ENLACE PERDIDO (Parada)"
+                getString(R.string.telemetry_failsafe_link_lost)
             } else {
-                "OK (Reversa ≤ 20 cm)"
+                getString(R.string.telemetry_failsafe_ok_reverse)
             }
         } else {
             val pwmPct = ((state.velocidadPwm / 255.0) * 100.0).toInt().coerceIn(0, 100)
-            binding.tvTelemetryPwm.text = "${state.velocidadPwm} ($pwmPct%)"
+            binding.tvTelemetryPwm.text =
+                getString(R.string.telemetry_pwm_percent, state.velocidadPwm, pwmPct)
             binding.tvTelemetryFailSafe.text = if (state.failSafeActivado) {
-                "ACTIVADO (Corte PWM=0)"
+                getString(R.string.telemetry_failsafe_triggered)
             } else {
-                "OK (Watchdog 1000 ms)"
+                getString(R.string.telemetry_failsafe_ok_watchdog)
             }
         }
         binding.tvTelemetryMotor.text = state.estadoMotor
